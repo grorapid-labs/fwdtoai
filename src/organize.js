@@ -1,4 +1,5 @@
 // Simple rules that tag emails, spot spam and keep a list of each month.
+import { getDomain } from "tldts";
 import { oneLine } from "./markdown.js";
 
 // Checked against the subject and attachment names (English and German).
@@ -26,13 +27,24 @@ export function isBlocked(from = "", list = "") {
     .some((b) => (b.includes("@") ? address === b : domain === b || domain.endsWith(`.${b}`)));
 }
 
-// Which of your own accounts sent this on. Mail apps leave the account in one of these places:
-// you+caf_=hg=example.com@gmail.com, you+SRS=...@company.com, or a forwarding header.
+// Which of your own accounts sent this on by itself. Mail apps put it in the envelope sender:
+// you+caf_=hg=example.com@gmail.com (Google) or you+SRS=...@company.com (Microsoft).
+// Cloudflare checks (SPF) that the email really came from that provider, so it cannot be made up.
 export function forwardedBy(envelopeFrom, mail, own) {
-  const headers = mail.headers.filter((h) => /^(x-forwarded-for|x-forwarded-to|resent-from|delivered-to)$/.test(h.key)).slice(0, 20).map((h) => h.value.slice(0, 500));
-  const seen = [(envelopeFrom ?? "").slice(0, 500), (mail.from?.address ?? "").slice(0, 500), ...headers].join(" ").toLowerCase().match(/[^\s<>,;]+@[a-z0-9.-]+/g) ?? [];
-  const plain = seen.map((a) => a.replace(/\+[^@]*(?=@)/, ""));
-  return own.find((o) => seen.includes(o) || plain.includes(o)) ?? "";
+  const envelope = (envelopeFrom ?? "").slice(0, 500).toLowerCase();
+  if (!envelope || !cloudflareConfirms(envelope, mail.headers)) return "";
+  const account = envelope.replace(/\+[^@]*(?=@)/, "");
+  if (own.length) return own.find((o) => o === envelope || o === account) ?? "";
+  return /\+(caf_|srs)=/.test(envelope) ? account : "";
+}
+
+// Cloudflare writes its own result above everything the sender wrote. So only the first one counts,
+// and only if it stands above the second Received line.
+function cloudflareConfirms(envelope, headers) {
+  if (!/\bby cloudflare-email\.net\b/.test(headers[0]?.key === "received" ? headers[0].value.slice(0, 1000) : "")) return false;
+  const next = headers.findIndex((h, i) => i > 0 && h.key === "received");
+  const result = headers.slice(0, next < 0 ? headers.length : next).find((h) => h.key === "received-spf")?.value.slice(0, 2000).toLowerCase() ?? "";
+  return result.startsWith("pass (mx.cloudflare.net:") && result.includes(`envelope-from="${envelope}"`);
 }
 
 // Who the email is really about: the original sender of a forward, otherwise the sender.
@@ -70,8 +82,7 @@ export function spamReasons({ mail, markdown, names, verified }) {
 // [www.mybank.com](https://other.site) is a classic trick.
 function fakeLink(markdown) {
   for (const [, shown, real] of markdown.slice(0, 200_000).matchAll(/\[(?:https?:\/\/)?(?:www\.)?([a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4})[^\]\n]{0,200}\]\(https?:\/\/([^/)\s?#]{1,200})/gi)) {
-    const base = (h) => h.toLowerCase().replace(/^.*@/, "").replace(/:\d+$/, "").split(".").slice(-2).join(".");
-    if (base(shown) !== base(real)) return true;
+    if (getDomain(shown) && getDomain(shown) !== getDomain(real)) return true;
   }
   return false;
 }

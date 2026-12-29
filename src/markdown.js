@@ -1,5 +1,6 @@
 // Turns email HTML into clean markdown, without trackers or hidden text.
 import { Parser } from "htmlparser2";
+import { getDomain } from "tldts";
 
 const SKIP = new Set(["style", "script", "head", "title", "noscript", "template", "svg", "object", "iframe"]);
 const BLOCK = new Set(["p", "div", "section", "article", "header", "footer", "center", "address", "figure", "form", "dl", "dd", "dt"]);
@@ -22,6 +23,8 @@ export function htmlToMarkdown(html, cidPaths = {}) {
   let skipped = 0; // open tags inside something hidden
   let hidden = false;
   let stopped = false;
+  const data = []; // JSON-LD blocks, which shops and airlines add for mail apps
+  let reading = null;
   const add = (s) => { if (!skipped) append(stack.at(-1), s); };
 
   const parser = new Parser({
@@ -35,6 +38,7 @@ export function htmlToMarkdown(html, cidPaths = {}) {
         return;
       }
       if (skipped) return void skipped++;
+      if (tag === "script" && /^application\/ld\+json/i.test(attrs.type ?? "") && data.length < 10) reading = "";
       const invisible = "hidden" in attrs || HIDDEN.test(attrs.style ?? "");
       if (invisible || SKIP.has(tag)) {
         if (invisible) hidden = true;
@@ -45,12 +49,17 @@ export function htmlToMarkdown(html, cidPaths = {}) {
       stack.push({ tag, attrs, parts: [], pre: tag === "pre" || stack.at(-1).pre });
     },
     ontext(text) {
+      if (reading !== null && reading.length < 200_000) reading += text;
       if (skipped || stopped) return;
       const top = stack.at(-1);
       add(top.pre ? cleanText(text) : cleanText(text).replace(/[\s\u00a0]+/g, " ").replace(/<(?=[a-z/!])/gi, "\\<"));
     },
     onclosetag(tag) {
       if (stopped || VOID.has(tag)) return;
+      if (reading !== null && tag === "script") {
+        try { data.push(JSON.parse(reading)); } catch { /* not valid, so ignored */ }
+        reading = null;
+      }
       if (skipped) return void skipped--;
       if (extra) return void extra--;
       if (stack.length > 1 && stack.at(-1).tag === tag) render(stack.pop(), stack.at(-1));
@@ -61,7 +70,7 @@ export function htmlToMarkdown(html, cidPaths = {}) {
   if (!stopped) parser.end();
   while (stack.length > 1) { const node = stack.pop(); render(node, stack.at(-1)); }
   closeRows(root);
-  return { markdown: tidy(root.parts.join("")) + (stopped ? "\n\n(cut: the HTML of this email is broken)" : ""), hidden };
+  return { markdown: tidy(root.parts.join("")) + (stopped ? "\n\n(cut: the HTML of this email is broken)" : ""), hidden, data };
 }
 
 // Broken emails can have rows or cells without a table. Their text is kept too.
@@ -100,7 +109,13 @@ function render(node, parent) {
       if (node.cells) parent.rows.push(node.cells);
       if (text.trim()) push(text);
       return;
-    default: return push(text);
+    default: {
+      // Shops print the cents small: ₹228 and 00. Without a dot that would read as 22800.
+      const small = text.trim();
+      const before = parent.parts.slice(-6).join("").slice(-40).trimEnd();
+      if (/^\d{2}$/.test(small) && /[₹$€£¥]\s?\d[\d,]*$/.test(before)) return push(`.${text.trim()}`);
+      return push(tag === "sup" && /^\d{1,3}$/.test(small) ? `^${small}` : text);
+    }
   }
 }
 
@@ -118,14 +133,26 @@ function table(rows) {
 
 function link(text, href = "") {
   const label = text.trim();
-  const url = cleanText(href).trim().replace(/[\s<>]/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const url = shorten(cleanText(href).trim()).replace(/[\s<>]/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29");
   if (!/^(https?:|mailto:|tel:)/i.test(url)) return text;
   if (!label) return "";
+  if (/^(\s*\(image: [^)]*\))+$/.test(label)) return text; // a linked picture: its description is enough
   if (url.toLowerCase() === `mailto:${label.toLowerCase()}` || url === label) return text;
   if (/\n\s*\n/.test(label)) return `${text}\n[Link](${url})\n`;
   const flat = label.replace(/\s+/g, " ");
   // Brackets are escaped, unless they belong to an image inside the link.
   return `[${flat.includes("](") ? flat : flat.replace(/[[\]]/g, "\\$&")}](${url})`;
+}
+
+// Tracking links are very long. When they lead to the same company, show where they really go.
+function shorten(href) {
+  if (href.length < 120 || href.length > 5000 || !URL.canParse(href)) return href;
+  let url = new URL(href);
+  for (const value of url.searchParams.values()) {
+    if (/^https:\/\//i.test(value) && URL.canParse(value) && getDomain(value) && getDomain(value) === getDomain(href)) { url = new URL(value); break; }
+  }
+  for (const key of [...url.searchParams.keys()]) if (/^(utm_|ref_?$|gclid|fbclid|mc_)/i.test(key)) url.searchParams.delete(key);
+  return url.href;
 }
 
 // Remote images are often trackers, so only their description is kept.

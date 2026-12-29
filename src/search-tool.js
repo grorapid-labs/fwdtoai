@@ -1,10 +1,12 @@
 // Saved as search.mjs in the memory repo, so any AI agent can find emails quickly.
 // Written without backticks because it is stored as text.
 export const SEARCH_TOOL = String.raw`#!/usr/bin/env node
-// Finds emails in this repo. No setup, no internet. Run: node search.mjs --help
+// Finds emails in this repo and exports them. No setup, no internet. Run: node search.mjs --help
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 const HELP = [
   "node search.mjs [words] [filters]",
@@ -20,16 +22,23 @@ const HELP = [
   "--type TYPE         forwarded, auto-forwarded, direct",
   "--subject TEXT      words in the subject",
   "--file TEXT         attachment name or ending, such as .pdf",
+  "--number TEXT       order, invoice, booking or tracking number",
+  "--min N, --max N    total amount between these values",
+  "--currency CODE     such as EUR",
   "--thread ID         every email of one conversation",
   "--after DATE        from this day on: 2026-12-01",
   "--before DATE       before this day",
   "--unproven          only senders that are not proven",
   "--spam              search the spam folder instead",
-  "--sort FIELD        date (default), contact, company, subject, mailbox",
+  "--sort FIELD        date (default), total, contact, company, subject, mailbox",
   "--asc               oldest or A first",
   "--limit N           default 20, 0 for all",
   "--count FIELD       totals by contact, company, tag, mailbox, account, type or month",
   "--json              all details, for scripts and agents",
+  "",
+  "Take the results with you:",
+  "--export FORMAT     json, csv (for Excel), mbox or eml (for mail apps), html or pdf",
+  "--out PATH          where to save. Default: the export folder",
 ].join("\n");
 
 let options;
@@ -37,7 +46,7 @@ try {
   const text = { type: "string" }, flag = { type: "boolean" };
   options = parseArgs({ allowPositionals: true, options: {
     from: text, to: text, with: text, company: text, account: text, mailbox: text, tag: { type: "string", multiple: true }, type: text,
-    subject: text, file: text, thread: text, after: text, before: text, sort: text, limit: text, count: text,
+    subject: text, file: text, thread: text, after: text, before: text, sort: text, limit: text, count: text, number: text, min: text, max: text, currency: text, export: text, out: text,
     unproven: flag, spam: flag, asc: flag, json: flag, help: flag } });
 } catch (err) { console.error(err.message + "\n\n" + HELP); process.exit(2); }
 const { values: o, positionals } = options;
@@ -49,6 +58,8 @@ const files = fs.existsSync(root) ? fs.readdirSync(root, { recursive: true }).ma
 
 const low = (v) => (Array.isArray(v) ? v.join(" ") : String(v ?? "")).toLowerCase();
 const has = (query, ...fields) => query === undefined || low(fields.map(low)).includes(query.toLowerCase());
+// "EUR 1,299.99" -> { currency: "EUR", value: 1299.99 }
+const money = (total) => { const [currency, value] = String(total ?? "").split(" "); return { currency: currency ?? "", value: value ? Number(value.replace(/,/g, "")) : NaN }; };
 const mails = [];
 for (const file of files) {
   const text = fs.readFileSync(path.join(root, file), "utf8");
@@ -67,6 +78,8 @@ for (const file of files) {
     && (!o.mailbox || low(m.mailbox) === o.mailbox.toLowerCase()) && (!o.type || low(m.type) === o.type.toLowerCase())
     && (o.tag ?? []).every((t) => (m.tags ?? []).includes(t.toLowerCase().replace(/^#/, "")))
     && (!o.thread || [m.thread, m.message_id, m.in_reply_to].concat(m.references ?? []).includes(o.thread))
+    && has(o.number, m.numbers) && (!o.currency || money(m.total).currency === o.currency.toUpperCase())
+    && (o.min === undefined || money(m.total).value >= Number(o.min)) && (o.max === undefined || money(m.total).value <= Number(o.max))
     && (!o.after || day >= o.after) && (!o.before || day < o.before) && (!o.unproven || m.sender_verified === false)
     && positionals.every((w) => body.includes(w.toLowerCase()))) mails.push(m);
 }
@@ -81,15 +94,73 @@ if (o.count) {
 }
 
 const sort = o.sort ?? "date";
-const up = o.asc || (o.asc === undefined && sort !== "date");
-mails.sort((a, b) => (low(a[sort]).localeCompare(low(b[sort])) || low(a.date).localeCompare(low(b.date))) * (up ? 1 : -1));
+const up = o.asc || (o.asc === undefined && sort !== "date" && sort !== "total");
+const rank = (m) => (sort === "total" ? money(m.total).value || 0 : low(m[sort]));
+mails.sort((a, b) => {
+  const x = rank(a), y = rank(b);
+  return ((typeof x === "number" ? x - y : x.localeCompare(y)) || low(a.date).localeCompare(low(b.date))) * (up ? 1 : -1);
+});
 const limit = Number(o.limit ?? 20) || Infinity;
 const shown = mails.slice(0, limit);
+if (o.export) {
+  const list = o.limit === undefined ? mails : shown;
+  const format = o.export.toLowerCase();
+  const oneFile = ["json", "csv", "mbox"].includes(format);
+  if (!oneFile && !["eml", "html", "pdf"].includes(format)) { console.error("Unknown format. Use json, csv, mbox, eml, html or pdf."); process.exit(2); }
+  const out = path.resolve(o.out ?? (oneFile ? path.join("export", "emails." + format) : path.join("export", format)));
+  fs.mkdirSync(oneFile ? path.dirname(out) : out, { recursive: true });
+  const inFolder = (m, file) => path.join(import.meta.dirname, m.path.replace(/\.md$/, ""), file);
+  const named = (m, ending) => path.join(out, path.basename(m.path, ".md") + ending);
+  let saved = 0;
+  let note = "";
+
+  if (format === "json") {
+    const all = list.map((m) => { try { return JSON.parse(fs.readFileSync(inFolder(m, "email.json"), "utf8")); } catch { return m; } });
+    fs.writeFileSync(out, JSON.stringify(all, null, 2) + "\n");
+    saved = all.length;
+  } else if (format === "csv") {
+    // A cell that starts with = + - or @ could run as a formula in Excel, so it gets a ' in front.
+    const cell = (v) => { let s = Array.isArray(v) ? v.join("; ") : String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const columns = ["date", "contact", "company", "subject", "type", "tags", "total", "numbers", "forwarded_by", "from", "to", "attachments", "preview", "path"];
+    fs.writeFileSync(out, "\ufeff" + [columns.join(","), ...list.map((m) => columns.map((c) => cell(m[c])).join(","))].join("\r\n") + "\r\n");
+    saved = list.length;
+  } else if (format === "mbox") {
+    // The mboxrd kind: one file with every email. Thunderbird, Apple Mail and Gmail tools can import it.
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const two = (n) => String(n).padStart(2, "0");
+    fs.writeFileSync(out, "");
+    for (const m of list) {
+      if (!fs.existsSync(inFolder(m, "original.eml"))) continue;
+      const d = new Date(m.date);
+      const when = days[d.getUTCDay()] + " " + months[d.getUTCMonth()] + " " + String(d.getUTCDate()).padStart(2, " ") + " " + two(d.getUTCHours()) + ":" + two(d.getUTCMinutes()) + ":" + two(d.getUTCSeconds()) + " " + d.getUTCFullYear();
+      const sender = /^[^\s@]+@[^\s@]+$/.test(m.from ?? "") ? m.from : "MAILER-DAEMON";
+      const body = fs.readFileSync(inFolder(m, "original.eml"), "latin1").replace(/\r\n/g, "\n").replace(/^(>*From )/gm, ">$1").replace(/\n*$/, "\n");
+      fs.appendFileSync(out, Buffer.from("From " + sender + " " + when + "\n" + body + "\n", "latin1"));
+      saved++;
+    }
+  } else {
+    const source = format === "eml" ? "original.eml" : "preview.html";
+    const chrome = format === "pdf" && [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Chromium.app/Contents/MacOS/Chromium", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"].find((p) => p && fs.existsSync(p));
+    if (format === "pdf" && !chrome) note = ". No Chrome, Edge or Brave was found, so these are web pages: open one and choose Print, then Save as PDF";
+    for (const m of list) {
+      if (!fs.existsSync(inFolder(m, source))) continue;
+      if (chrome) {
+        const root = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
+        try { execFileSync(chrome, ["--headless", "--disable-gpu", "--no-pdf-header-footer", ...root, "--print-to-pdf=" + named(m, ".pdf"), pathToFileURL(inFolder(m, source)).href], { stdio: "ignore", timeout: 60000 }); } catch { continue; }
+      } else fs.copyFileSync(inFolder(m, source), named(m, format === "eml" ? ".eml" : ".html"));
+      saved++;
+    }
+  }
+  console.log("Saved " + saved + " of " + list.length + " emails to " + out + note + (saved < list.length ? ". The others have no such file, for example because they were saved by an older version" : ""));
+  process.exit(0);
+}
 if (o.json) console.log(JSON.stringify({ found: mails.length, shown: shown.length, emails: shown }, null, 2));
 else {
   for (const m of shown) {
     console.log(low(m.date).slice(0, 16).replace("t", " ") + "  " + (m.contact ?? m.from) + "  " + (m.subject ?? "(no subject)")
-      + (m.tags ? "  [" + m.tags.join(", ") + "]" : "") + (m.attachments ? "  " + m.attachments.length + " file(s)" : "") + (m.sender_verified ? "" : "  (sender not proven)") + "\n  " + m.path);
+      + (m.total ? "  " + m.total : "") + (m.tags ? "  [" + m.tags.join(", ") + "]" : "") + (m.attachments ? "  " + m.attachments.length + " file(s)" : "") + (m.sender_verified ? "" : "  (sender not proven)") + "\n  " + m.path);
   }
   console.log(mails.length + " found" + (shown.length < mails.length ? ", " + shown.length + " shown. Use --limit 0 for all" : ""));
 }

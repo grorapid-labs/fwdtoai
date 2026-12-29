@@ -82,6 +82,9 @@ inbox/work/2026-12/
   2026-12-29-fwd-invoice-7-3f9a1c2b7d10.md      the email
   2026-12-29-fwd-invoice-7-3f9a1c2b7d10/
     1-invoice.pdf                               attachments
+    original.eml                                the untouched email, opens in any mail app
+    preview.html                                a safe page that shows how it looked
+    email.json                                  every detail, for programs
     headers.md                                  every email header
 ```
 
@@ -96,6 +99,10 @@ contact: "anna@acme.com"
 company: "acme.com"
 tags: ["taxes","invoice"]
 note: "For the tax file #taxes"
+preview: "Hi, here is the invoice for December."
+total: "EUR 400.00"
+amounts: ["EUR 400.00"]
+numbers: ["invoice RE-2026-0042"]
 forwarded_by: "you@gmail.com"
 from: "you@gmail.com"
 sender_verified: true
@@ -110,6 +117,11 @@ attachments: ["1-invoice.pdf"]
 
 # Fwd: Invoice 7
 
+## Key details
+
+- Total: EUR 400.00
+- Invoice number: RE-2026-0042
+
 ## Message
 
 Hi, here is the invoice for December.
@@ -121,7 +133,28 @@ Hi, here is the invoice for December.
 
 - **Original sender:** found in forwards from Gmail, Outlook, Apple Mail and Thunderbird, in English, German and several other languages.
 - **Emails attached to emails:** opened and saved, with their own attachments.
+- **Key facts:** totals, amounts and order, invoice, booking and tracking numbers are picked out. Prices are read correctly in every common style, such as `1,299.99`, `1.299,99` and `1,50,087.99`. Shops and airlines often add their own order data to emails for mail apps to read. FwdToAI saves that too.
+- **Every link** is listed in `email.json`, with long tracking links shortened to where they really go.
 - **Removed on purpose:** scripts, tracking images and hidden text that could be used to trick your AI. If hidden text was removed, the file says so.
+
+## Take your emails with you
+
+Nothing is locked in. Every email is kept in its original form, and you can export any search:
+
+```sh
+node search.mjs --tag invoice --after 2026-01-01 --export csv   # a table for Excel
+node search.mjs --from anna --export pdf                        # one PDF per email
+node search.mjs --export mbox                                   # everything, for mail apps
+```
+
+| Format | Good for |
+|---|---|
+| `eml` | The untouched email. Opens in Apple Mail, Outlook and Thunderbird |
+| `mbox` | Many emails in one file. Import into Thunderbird, Apple Mail or another mail service |
+| `pdf` | Printing and sharing. Needs Chrome, Edge or Brave on your computer |
+| `html` | A safe page to look at in your browser. Scripts and pictures from the internet are switched off |
+| `json` | Programs and scripts. Every detail, link, amount and header |
+| `csv` | Excel or Google Sheets. One row per email |
 
 ## Use as many addresses as you like
 
@@ -155,6 +188,7 @@ Use the same address. FwdToAI recognises emails forwarded by the accounts in `AL
 - **Fakes are caught.** An email sent as you must prove it is you with a valid signature (DKIM).
 - **Suspicious automatic forwards go to `spam/`**, which your AI ignores: senders that cannot be proven, risky attachments, misleading names and misleading links. Nothing is deleted.
 - **Login codes and password resets** are skipped when they are forwarded automatically.
+- **Open to everyone (optional, less safe):** set `ALLOWED_SENDERS` to `*`. Anyone can then write to your memory, and you do not have to list your accounts. Senders that cannot be proven still go to `spam/`. With `you@gmail.com,*`, emails from everyone but you are also tagged `outside`.
 - **Block anyone:** add an optional `BLOCKED_SENDERS` secret with addresses or domains, separated by commas.
 
 **Sending from your own domain, such as `you@yourcompany.com`?** Turn on DKIM for it in Google Workspace or Microsoft 365. Gmail and Outlook.com addresses need no setup.
@@ -182,7 +216,7 @@ Your Worker has no web address, cannot send email, and refuses to save anything 
 
 ## For developers
 
-One Cloudflare Worker, three libraries ([postal-mime](https://github.com/postalsys/postal-mime), [mailauth](https://github.com/postalsys/mailauth) and [htmlparser2](https://github.com/fb55/htmlparser2)), no database.
+One Cloudflare Worker, four small libraries ([postal-mime](https://github.com/postalsys/postal-mime), [mailauth](https://github.com/postalsys/mailauth), [htmlparser2](https://github.com/fb55/htmlparser2) and [tldts](https://github.com/remusao/tldts)), no database.
 
 The tests include attacks such as faked senders, hidden instructions, dangerous file names and emails built to crash the parser.
 

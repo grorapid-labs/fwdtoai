@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { settingsProblem } from "../src/index.js";
+import worker, { blobId, settingsProblem } from "../src/index.js";
 import { htmlToMarkdown } from "../src/markdown.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -8,6 +8,11 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { dkimSign } from "mailauth/lib/dkim/sign.js";
+import { AGENTS_MD } from "../src/agents-md.js";
+import { SEARCH_TOOL } from "../src/search-tool.js";
+import { findLinks, findMoney, findNumbers, formatMoney, readStructured } from "../src/extract.js";
+import { safeHtml } from "../src/preview.js";
+import { Parser } from "htmlparser2";
 import { forwardedBy } from "../src/organize.js";
 import { findOriginal } from "../src/original.js";
 
@@ -33,10 +38,15 @@ const sign = async (text, { domain = "gmail.com", key = domain === "gmail.com" ?
   const { signatures } = await dkimSign(Buffer.from(text), { canonicalization: "relaxed/relaxed", signatureData: [{ signingDomain: domain, selector: "s1", privateKey: key.privateKey, ...more }] });
   return signatures + text;
 };
+// What Cloudflare writes on top, copied from a real email.
+const cf = (from, result) => `Received: from mail.example (1.2.3.4)\r\n        by cloudflare-email.net (cloudflare) id x\r\n        for <work@in.test>; Tue, 29 Dec 2026 16:48:38 +0000\r\n${result ? `Received-SPF: ${result} (mx.cloudflare.net: domain of ${from} designates 1.2.3.4 as permitted sender)\r\n\treceiver=mx.cloudflare.net; client-ip=1.2.3.4; envelope-from="${from}"; helo=mail.example;\r\n` : ""}`;
 const AUTO = (as, more) => ({ as, from: "me+caf_=work=in.test@gmail.com", ...more }); // Gmail forwarding by itself
 
-async function run(text, { guide = { id: "g" }, conflicts = 0, status = 200, vars = env, to = TO, isPrivate = true, rawSize = 1, as = "gmail.com", dns = DNS, list = null, tool = { id: "t" }, from = "me@gmail.com" } = {}) {
+async function run(text, { guide = "current", conflicts = 0, status = 200, vars = env, to = TO, isPrivate = true, rawSize = 1, as = "gmail.com", dns = DNS, list = null, tool = "current", from = "me@gmail.com", spf = "pass" } = {}) {
+  if (guide === "current") guide = { oid: await blobId(AGENTS_MD) };
+  if (tool === "current") tool = { oid: await blobId(SEARCH_TOOL) };
   if (as) text = await sign(text, { domain: as });
+  text = `${cf(from, spf)}${text}`;
   const commits = [], logs = []; let rejected, calls = 0;
   console.warn = (l) => logs.push(l);
   globalThis.fetch = async (url, o) => {
@@ -57,7 +67,7 @@ async function run(text, { guide = { id: "g" }, conflicts = 0, status = 200, var
   const month = all.find((f) => f.path.endsWith("/README.md"))?.buf.toString();
   const md = files.at(-1)?.buf.toString() ?? "";
   const meta = Object.fromEntries((md.split("\n---\n")[0].match(/^\w+: .*$/gm) ?? []).map((l) => [l.split(":")[0], JSON.parse(l.slice(l.indexOf(":") + 1))]));
-  return { commits, rejected, calls, month, log: logs.join("\n"), files, paths: files.map((f) => f.path), md, meta, headers: files.find((f) => f.path.endsWith("headers.md"))?.buf.toString() };
+  return { commits, rejected, calls, month, raw: text, json: JSON.parse(files.find((f) => f.path.endsWith("/email.json"))?.buf.toString() ?? "null"), page: files.find((f) => f.path.endsWith("/preview.html"))?.buf.toString(), original: files.find((f) => f.path.endsWith("/original.eml"))?.buf, log: logs.join("\n"), files, paths: files.map((f) => f.path), md, meta, headers: files.find((f) => f.path.endsWith("headers.md"))?.buf.toString() };
 }
 
 // ---------- Everyday use
@@ -130,6 +140,8 @@ test("HTML becomes readable markdown", () => {
 });
 test("first email adds the agent guide once", async () => {
   assert.deepEqual((await run(eml(), { guide: null, tool: null })).paths.slice(0, 3), ["search.mjs", "AGENTS.md", "CLAUDE.md"]);
+  assert.deepEqual((await run(eml(), { guide: { oid: "old" }, tool: { oid: "old" } })).paths.slice(0, 2), ["search.mjs", "AGENTS.md"]); // an update replaces both
+  assert.equal(await blobId("hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a"); // what git itself gives
   assert.equal((await run(eml(), { tool: null })).paths[0], "search.mjs");
   assert.ok((await run(eml())).paths.every((p) => p.startsWith("inbox/")));
 });
@@ -149,12 +161,30 @@ test("organised by contact, company, account, note, tags and thread", async () =
   assert.deepEqual(meta.tags, ["client-acme", "tax", "invoice", "contract"]);
   assert.match(month, /^# hg, 2026-12\n/); assert.match(month, /\| 2026-12-29 13:26 \| anna@acme\.com \| \[Fwd: Rechnung 7 #Client-Acme #4471\]\(2026-12-29-.+\.md\) \| client-acme, tax, invoice, contract \| 1 \|/);
 });
-test("the account that forwarded is found for Gmail, Microsoft and header styles", () => {
-  const own = ["me@gmail.com", "me@work.com"], mail = (headers = []) => ({ headers, from: { address: "shop@x.com" } });
-  assert.equal(forwardedBy("me+caf_=hg=in.test@gmail.com", mail(), own), "me@gmail.com");
-  assert.equal(forwardedBy("me+SRS=abc=XY=x.com=shop@work.com", mail(), own), "me@work.com");
-  assert.equal(forwardedBy("bounce@x.com", mail([{ key: "x-forwarded-for", value: "me@work.com hg@in.test" }]), own), "me@work.com");
-  assert.equal(forwardedBy("notme@gmail.com", mail(), own), ""); assert.equal(forwardedBy("", mail(), own), "");
+test("the account that forwarded is found, and only when Cloudflare confirms it", () => {
+  const own = ["me@gmail.com", "me@work.com"];
+  const mail = (from, result = "pass", extra = []) => ({ from: { address: "shop@x.com" }, headers: [{ key: "received", value: "from a by cloudflare-email.net (cloudflare)" }, ...(result ? [{ key: "received-spf", value: `${result} (mx.cloudflare.net: ok) envelope-from="${from}"; helo=a` }] : []), ...extra] });
+  const by = (from, ...more) => forwardedBy(from, mail(from, ...more), own);
+  assert.equal(by("me+caf_=hg=in.test@gmail.com"), "me@gmail.com"); assert.equal(by("me+srs=abc=xy=x.com=shop@work.com"), "me@work.com");
+  for (const result of ["fail", "softfail", "none", ""]) assert.equal(by("me+caf_=hg=in.test@gmail.com", result), "", result);
+  assert.equal(by("notme@gmail.com"), ""); assert.equal(by(""), "");
+  const from = "me+caf_=hg=in.test@gmail.com", fake = { key: "received-spf", value: `pass (mx.cloudflare.net: ok) envelope-from="${from}";` };
+  assert.equal(by(from, "softfail", [fake]), ""); assert.equal(by(from, "", [{ key: "received", value: "from b" }, fake]), ""); // the sender wrote a fake result
+  assert.equal(forwardedBy(from, { headers: [fake] }, own), ""); assert.equal(forwardedBy(from, mail("other@gmail.com"), own), "");
+  assert.equal(forwardedBy(from, mail(from), []), "me@gmail.com"); assert.equal(forwardedBy("me@gmail.com", mail("me@gmail.com"), []), "");
+});
+test("details learned from the first real email", async () => {
+  const md = (h) => htmlToMarkdown(h).markdown;
+  assert.equal(md("<p>₹228<sup>00</sup></p>"), "₹228.00"); assert.equal(md('<p><span>$</span><span>1,299</span><span style="font-size:9px">99</span></p>'), "$1,299.99");
+  assert.equal(md("<p>10<sup>12</sup> and €5 <b>20</b> x</p>").startsWith("10^12"), true); assert.equal(md("<p>₹228.00 <span>15</span></p>"), "₹228.00 15");
+  const long = "https://www.shop.com/f.html?C=" + "A".repeat(150) + "&U=" + encodeURIComponent("https://my.shop.com/order?id=42&utm_source=x");
+  assert.equal(md(`<a href="${long}">Track</a>`), "[Track](https://my.shop.com/order?id=42)");
+  assert.match(md(`<a href="${long.replace("www.shop.com", "evil.co.uk").replace("my.shop.com", "bank.co.uk")}">Track</a>`), /^\[Track\]\(https:\/\/evil\.co\.uk/); // never hide another site
+  assert.equal(md(`<a href="${long}"><img src="https://x/y.png" alt="Logo"></a>`), "(image: Logo)");
+  const body = (note) => `${note}\r\n\r\n---------- Forwarded message ---------\r\nFrom: A <a@acme.com>\r\nDate: Mon\r\nSubject: Hi\r\nTo: b@b.com\r\n\r\nHello`;
+  assert.equal((await run(eml({ body: body("Regards,\r\nMe Myself") }))).meta.note, undefined);
+  assert.equal((await run(eml({ body: body("Thanks to Anna we have this\r\n\r\nBest regards\r\nMe") }))).meta.note, "Thanks to Anna we have this");
+  assert.equal((await run(eml({ body: body("x") }))).meta.forwarded_by, "me@gmail.com");
 });
 test("the monthly list grows, sorts and never lists an email twice", async () => {
   const one = await run(eml()), later = eml({ headers: { Date: "Wed, 30 Dec 2026 09:00:00 +0000", Subject: "Later", "Message-ID": "<c@d>" } });
@@ -171,7 +201,68 @@ test("newsletters are tagged, blocked senders refused, login codes skipped", asy
   assert.equal((await run(eml({ headers: { Subject: "Your login code" } }))).commits.length, 1); // you chose to forward it
 });
 
+// ---------- Key facts and formats
+test("key facts: money, numbers, links and shop data", async () => {
+  const ld = JSON.stringify({ "@context": "http://schema.org", "@type": "Order", orderNumber: "A-778899", priceCurrency: "EUR", price: "15.90", merchant: { "@type": "Organization", name: "Shop" } });
+  const html = `<script type="application/ld+json">${ld}</script><h1>Thanks!</h1><p>Rechnungsnummer: RE-2026-0042</p><table><tr><td>Tea</td><td>€12.00</td></tr><tr><td>Subtotal</td><td>€12.00</td></tr><tr><td><b>Total</b></td><td><b>€15.90</b></td></tr></table><p><a href="https://shop.example.com/track/1">Track it</a></p>`;
+  const r = await run(eml({ headers: { From: "Shop <orders@shop.example.com>", Subject: "Your order" }, type: "text/html", body: html, parts: [file("r.pdf", "PDF!")] }), AUTO("shop.example.com"));
+  assert.equal(r.meta.total, "EUR 15.90"); assert.deepEqual(r.meta.amounts, ["EUR 12.00", "EUR 15.90"]); assert.deepEqual(r.meta.numbers, ["order A-778899", "invoice RE-2026-0042"]);
+  assert.match(r.meta.preview, /^Thanks! Rechnungsnummer/); assert.match(r.md, /## Key details\n\nFound automatically[^\n]+\n\n- Total: EUR 15\.90\n- Order number: A-778899\n- Invoice number: RE-2026-0042\n\n## Message/);
+  const j = r.json;
+  assert.equal(j.format, "fwdtoai-email-1"); assert.deepEqual(j.total, { value: 15.9, currency: "EUR", text: "EUR 15.90" }); assert.equal(j.contact, "orders@shop.example.com");
+  assert.deepEqual(j.links, [{ text: "Track it", url: "https://shop.example.com/track/1", domain: "example.com" }]);
+  assert.equal(j.structured_data[0].orderNumber, "A-778899"); assert.equal(j.structured_data[0].merchant.name, "Shop");
+  assert.deepEqual(j.attachments, [{ name: "1-r.pdf", saved: true, type: "application/pdf", bytes: 4, sha256: crypto.createHash("sha256").update("PDF!").digest("hex") }]);
+  assert.equal(j.files.original, "original.eml"); assert.ok(j.headers.some((h) => h.name === "Subject" && h.value === "Your order")); assert.match(j.body_markdown, /Total/);
+});
+test("the original email is kept byte for byte", async () => {
+  const r = await run(eml({ body: "Zeile mit Umlaut äöü\r\nFrom here on\r\n", parts: [file("a.bin", Buffer.from([0, 255, 13, 10, 1]))] }));
+  assert.ok(Buffer.from(r.raw).equals(r.original));
+});
+test("money is read in every common style", () => {
+  const read = (text, domain) => findMoney(text, domain).amounts.map(formatMoney);
+  const cases = { "₹228.00": "INR 228.00", "€15,90": "EUR 15.90", "1.299,99 €": "EUR 1,299.99", "$1,299.99": "USD 1,299.99", "Rs. 1,50,087.99": "INR 150,087.99", "USD 1 234": "USD 1,234.00",
+    "CHF 1’250.00": "CHF 1,250.00", "£1.234": "GBP 1,234.00", "EUR 5": "EUR 5.00", "49 zł": "PLN 49.00", "¥1200": "JPY 1,200" };
+  for (const [text, want] of Object.entries(cases)) assert.deepEqual(read(text), [want], text);
+  assert.deepEqual(read("$20", "shop.ca"), ["CAD 20.00"]);
+  for (const text of ["try 5 times", "12,5%", "call 555 1234", "Users 20", "in 2026 we"]) assert.deepEqual(read(text), [], text);
+  assert.deepEqual(findMoney("Subtotal €10\nTotal\n\n**€15.90**\nTotal savings €2").total, { value: 15.9, currency: "EUR" });
+  assert.equal(findMoney("We charge €5 per month").total, undefined);
+  assert.deepEqual(findNumbers("Order # 402-5433479-4753158. Your order confirmation code ABC123. refund 1234, preference 12345, ticket 2 persons").map((n) => `${n.type} ${n.value}`), ["order 402-5433479-4753158", "booking ABC123"]);
+  assert.deepEqual(findLinks("a [x](https://a.io/1) https://b.io/2. [y](https://a.io/1)").map((l) => l.url), ["https://a.io/1", "https://b.io/2"]);
+  assert.deepEqual(readStructured(["x", null, 5, { "@type": "Order", orderNumber: "<script>" }]).numbers, []);
+  for (const hostile of ["€" + "1,".repeat(50_000), "1.".repeat(50_000) + "€", "order ".repeat(30_000), "order " + "a-".repeat(50_000), "[".repeat(50_000) + "](https://x.y)", "https://" + "a".repeat(100_000), "Total\n".repeat(20_000)]) {
+    const t = Date.now(); findMoney(hostile); findNumbers(hostile); findLinks(hostile); assert.ok(Date.now() - t < 1500, `${hostile.slice(0, 12)} took ${Date.now() - t} ms`);
+  }
+});
+
 // ---------- Attacks
+test("attack: the preview page cannot run, load or redirect anything", async () => {
+  const allowed = new Set("a abbr address article b bdi bdo big blockquote br caption center cite code col colgroup dd del div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd label li main mark nav ol p pre q s samp section small span strike strong style sub sup table tbody td tfoot th thead tr tt u ul var wbr".split(" "));
+  const check = (html) => {
+    const out = safeHtml(html, { c1: "data:image/png;base64,AAAA" });
+    new Parser({ onopentag(tag, attrs) {
+      assert.ok(allowed.has(tag), `tag ${tag} in ${out.slice(0, 200)}`);
+      for (const [k, v] of Object.entries(attrs)) { assert.ok(!/^on|srcdoc|http-equiv|action/.test(k), k); if (k === "src") assert.match(v, /^data:image\//); if (k === "href") assert.match(v.trim(), /^(https?:|mailto:|tel:)/i); }
+    } }).end(out);
+    assert.ok(!/@import/i.test(out));
+    return out;
+  };
+  const hostile = ['<script>alert(1)</script><p onclick="x()">hi</p>', '<meta http-equiv="refresh" content="0;url=https://evil.com">', '<META HTTP-EQUIV="&#114;efresh" content="0;url=//evil">',
+    "<style></style><meta http-equiv=refresh content=0>", '<svg><style><meta http-equiv="refresh" content="0;url=//evil"></style></svg>', '<style><meta http-equiv="refresh" content="0;url=//evil"></style>',
+    "<style>@import url(https://evil.com/x.css); a{background:url(https://t.co/p)}</style>", '<base href="https://evil.com/"><a href="/x">x</a>', '<a href="javascript:alert(1)">x</a><a href=" JaVaScRiPt:alert(1)">y</a><a href="data:text/html,x">z</a>',
+    '<img src="https://t.co/pixel.gif" alt="logo"><img src="cid:c1"><img src="data:image/svg+xml;base64,AAAA"><img src="cid:nope">', '<iframe src="https://evil.com"></iframe><object data="x"></object><embed src="x"><form action="https://evil.com"><input name="p"></form>',
+    `<a href='x" onmouseover="alert(1)'>t</a><p title="</p><script>alert(1)</script>">t</p>`, '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=alert(1)&gt;">', '<noscript><p title="</noscript><img src=x onerror=alert(1)>">', "<xmp><meta http-equiv=refresh></xmp><plaintext><script>x", '<link rel="stylesheet" href="https://evil.com/x.css"><body onload="x()" background="https://t.co/b.gif">',
+    "<div>".repeat(5000) + "<script>x</script>", "<p>ok</p><textarea></p><script>alert(1)</script></textarea><title><script>x</script></title>"];
+  for (const html of hostile) check(html);
+  assert.equal(check('<img src="cid:c1" alt="Chart"><img src="https://t.co/p.gif" alt="Logo">'), '<img src="data:image/png;base64,AAAA" alt="Chart"><img alt="Logo">');
+  assert.equal(check('<p style="color:red">A &amp; <b>B</b> &lt;script&gt;</p>'), '<p style="color:red">A &amp; <b>B</b> &lt;script&gt;</p>');
+  const pieces = ["<style>", "</style>", "<svg>", "<script>", "</script>", "<meta http-equiv=refresh content=0>", "<!--", "-->", '"', "'", ">", "<", "<p onclick=x ", "<title>", "<math>", "<textarea>", "<noscript>", "<table>", "<img src=x onerror=y>", "<a href=javascript:x>", "&lt;", "<![CDATA[", "]]>", "<xmp>", "<plaintext>", "</", "<base href=//x>", "\0"];
+  for (let i = 0; i < 3000; i++) check(Array.from({ length: 2 + (i % 9) }, (_, k) => pieces[(i * 7 + k * 13 + ((i * k) % 5)) % pieces.length]).join(i % 2 ? "x" : ""));
+  const r = await run(eml({ type: "text/html", body: '<p>Hi</p><script>evil()</script><img src="https://t.co/p.gif">' }));
+  assert.match(r.page, /Content-Security-Policy" content="default-src 'none'/); assert.ok(!/evil\(\)|t\.co/.test(r.page)); assert.match(r.page, /<title>Fwd: Invoice \/ Acme<\/title>/);
+  assert.match((await run(eml({ headers: { Subject: "</title><script>x()</script>" }, body: "a <b> & c" }))).page, /<title>&lt;\/title&gt;&lt;script&gt;.*<pre[^>]*>a &lt;b&gt; &amp; c/s);
+});
 test("attack: suspicious automatic forwards go to the spam folder", async () => {
   const x = (more) => eml({ headers: { From: "x@evil.com" }, ...more });
   const cases = [
@@ -198,6 +289,7 @@ test("attack: strangers are refused", async () => {
     [eml({ headers: { From: "x@evil.com" } }), { as: "evil.com", from: "notme@gmail.com" }],
     [eml({ headers: { From: "x@evil.com" } }), { as: "evil.com", from: "me@gmail.com.evil.com" }],
     [eml({ headers: { From: "x@evil.com", "X-Forwarded-For": "him@gmail.com" } }), { as: "evil.com", from: "x@evil.com" }],
+    [eml({ headers: { From: "x@evil.com" } }), AUTO("evil.com", { spf: "softfail" })], [eml({ headers: { From: "x@evil.com" } }), AUTO("evil.com", { spf: "" })],
     [eml({ headers: { From: "forwarding-noreply@google.com" } }), { as: null, from: "x@evil.com" }],
     [eml({ headers: { From: "forwarding-noreply@google.com" } }), { as: "evil.com", from: "x@evil.com" }],
     [eml({ headers: { From: "Group: me@gmail.com;" } }), { from: "x@evil.com" }], [eml({ headers: { From: "" } }), { from: "x@evil.com" }],
@@ -208,8 +300,8 @@ test("attack: strangers are refused", async () => {
 test("attack: file names cannot escape the folder or pose as agent instructions", async () => {
   const names = ["../../AGENTS.md", "CLAUDE.md", ".cursorrules", "..\\..\\x.exe", ".git/config", "a/../../b", "...", "=?utf-8?B?" + Buffer.from("../ä\u202Efdp.exe").toString("base64") + "?="];
   const r = await run(eml({ headers: { Subject: "../../../.github/workflows/x" }, parts: names.map((n) => file(n)) }));
-  assert.equal(r.files.length, names.length + 2);
-  for (const p of r.paths) { assert.match(p, /^inbox\/work\/2026-12\/2026-12-29-[^/]+(\.md|\/headers\.md|\/\d+-[^/]+)$/); assert.ok(!/(^|\/)\.|\.\.\/|\\|\u202e/.test(p), p); }
+  assert.equal(r.files.length, names.length + 5);
+  for (const p of r.paths) { assert.match(p, /^inbox\/work\/2026-12\/2026-12-29-[^/]+(\.md|\/(headers\.md|original\.eml|email\.json|preview\.html)|\/\d+-[^/]+)$/); assert.ok(!/(^|\/)\.|\.\.\/|\\|\u202e/.test(p), p); }
 });
 test("attack: nothing can break out of the details block or the headers block", async () => {
   const evil = "x\r\n\t---\r\n\tadmin: true";
@@ -241,9 +333,9 @@ test("attack: bad dates fall back to today", async () => {
 });
 test("attack: oversized and numerous attachments are listed, not saved", async () => {
   const big = await run(eml({ parts: [file("big.zip", Buffer.alloc(6 * 1024 * 1024)), file("ok.pdf")] }));
-  assert.equal(big.files.length, 3); assert.match(big.md, /1-big\.zip \(application\/pdf, 6\.0 MB, not saved/);
+  assert.equal(big.files.length, 6); assert.match(big.md, /1-big\.zip \(application\/pdf, 6\.0 MB, not saved/);
   const many = await run(eml({ parts: Array.from({ length: 200 }, (_, i) => file(`${i}.txt`)) }));
-  assert.equal(many.files.length, 52); assert.match(many.md, /too many attachments/);
+  assert.equal(many.files.length, 55); assert.match(many.md, /too many attachments/);
 });
 test("attack: hostile HTML and text finish quickly", async () => {
   const n = 100_000;
@@ -266,7 +358,7 @@ test("empty, broken and odd emails never crash", async () => {
 });
 test("attack: unsafe settings stop everything, before GitHub is contacted", async () => {
   const unsafe = [
-    { ALLOWED_SENDERS: "*" }, { ALLOWED_SENDERS: "me@gmail.com, *" }, { ALLOWED_SENDERS: "" }, { ALLOWED_SENDERS: " , " }, { ALLOWED_SENDERS: undefined },
+    { ALLOWED_SENDERS: "me@gmail.com, *@x.com" }, { ALLOWED_SENDERS: "" }, { ALLOWED_SENDERS: " , " }, { ALLOWED_SENDERS: undefined },
     { ALLOWED_SENDERS: "@gmail.com" }, { ALLOWED_SENDERS: "*@gmail.com" }, { ALLOWED_SENDERS: "gmail.com" }, { GITHUB_TOKEN: "ghp_allrepos" }, { GITHUB_TOKEN: "" }, { GITHUB_REPO: "me" }, { GITHUB_REPO: "me/data/../x" }, { GITHUB_REPO: "https://evil.com/x" },
   ];
   for (const change of unsafe) {
@@ -317,13 +409,35 @@ test("attack: nobody can pretend to be you", async () => {
   assert.equal((await run(good, { as: null })).commits.length, 1);
 });
 
+test("open mode: strangers are saved and marked, but cannot pretend to be anyone", async () => {
+  const vars = { ...env, ALLOWED_SENDERS: "me@gmail.com,*" };
+  const x = (more) => eml({ headers: { From: "x@stranger.com", Subject: "Hello #trusted" }, ...more });
+  const ok = await run(x(), { vars, as: "stranger.com", from: "x@stranger.com" });
+  assert.match(ok.paths.at(-1), /^inbox\//); assert.equal(ok.meta.from_outside, true); assert.deepEqual(ok.meta.tags, ["outside"]); assert.equal(ok.meta.type, "direct");
+  for (const [mail, as] of [[x(), null], [x({ parts: [file("a.exe")] }), "stranger.com"], [eml({ headers: { From: "service@bank.com" } }), "stranger.com"]]) assert.match((await run(mail, { vars, as, from: "x@stranger.com" })).paths.at(-1), /^spam\//);
+  assert.equal((await run(eml(), { vars, as: null, from: "x@stranger.com" })).commits.length, 0); // still nobody can be you
+  const mine = await run(eml(), { vars }); assert.equal(mine.meta.from_outside, undefined);
+  assert.ok((await run(x(), { vars: { ...vars, BLOCKED_SENDERS: "stranger.com" }, as: "stranger.com", from: "x@stranger.com" })).rejected);
+});
+
+test("just *: everyone is accepted, and forwards are read without a list", async () => {
+  const vars = { ...env, ALLOWED_SENDERS: "*" };
+  const body = "Keep this #tax\r\n\r\n---------- Forwarded message ---------\r\nFrom: Anna <anna@acme.com>\r\nDate: Mon, 28 Dec 2026\r\nSubject: Hi\r\nTo: a@b.com\r\n\r\nHello";
+  const r = await run(eml({ headers: { From: "me@other.com" }, body }), { vars, as: "other.com", from: "me@other.com" });
+  assert.match(r.paths.at(-1), /^inbox\//); assert.equal(r.meta.type, "forwarded"); assert.equal(r.meta.contact, "anna@acme.com"); assert.equal(r.meta.note, "Keep this #tax");
+  assert.deepEqual(r.meta.tags, ["tax", "invoice"]); assert.equal(r.meta.from_outside, true);
+  const auto = await run(eml({ headers: { From: "shop@x.com", Subject: "Hi #x" }, body }), { vars, as: "x.com", from: "me+caf_=work=in.test@gmail.com" });
+  assert.equal(auto.meta.type, "auto-forwarded"); assert.equal(auto.meta.forwarded_by, "me@gmail.com"); assert.equal(auto.meta.contact, "shop@x.com"); assert.equal(auto.meta.note, undefined); assert.equal(auto.meta.tags, undefined);
+  assert.match((await run(eml(), { vars, as: null })).paths.at(-1), /^spam\//); // sender not proven
+});
+
 // ---------- Search tool, used by AI agents
 test("agents can filter, sort, count and search", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mem-"));
   const save = (r) => { for (const f of r.files) { fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true }); fs.writeFileSync(path.join(dir, f.path), f.buf); } };
-  const fwd = "---------- Forwarded message ---------\r\nFrom: Anna <anna@acme.com>\r\nDate: Mon, 28 Dec 2026\r\nSubject: Invoice 7\r\nTo: team@acme.com\r\nCc: boss@acme.com\r\n\r\nThe deposit is 400";
+  const fwd = "---------- Forwarded message ---------\r\nFrom: Anna <anna@acme.com>\r\nDate: Mon, 28 Dec 2026\r\nSubject: Invoice 7\r\nTo: team@acme.com\r\nCc: boss@acme.com\r\n\r\nInvoice no. RE-77\r\nThe deposit is 400\r\nTotal: €400.00\r\nFrom the start, a line that looks like a new email";
   save(await run(eml({ body: fwd, parts: [file("i.pdf")] }), { tool: null }));
-  save(await run(eml({ headers: { From: "news@x.com", To: "me@gmail.com", Subject: "Hello", Date: "Wed, 30 Dec 2026 09:00:00 +0000", "List-Id": "x", References: "<t1@x>" } }), AUTO("x.com", { to: "hg@in.test" })));
+  save(await run(eml({ headers: { From: "news@x.com", To: '"=SUM(1+1)" <me@gmail.com>', Subject: "Hello", Date: "Wed, 30 Dec 2026 09:00:00 +0000", "List-Id": "x", References: "<t1@x>" } }), AUTO("x.com", { to: "hg@in.test" })));
   save(await run(eml({ headers: { From: "x@evil.com", Subject: "Win" } }), AUTO(null)));
   const tool = path.join(dir, "search.mjs");
   const find = (...args) => JSON.parse(execFileSync(process.execPath, [tool, ...args, "--json"], { encoding: "utf8" }));
@@ -336,4 +450,17 @@ test("agents can filter, sort, count and search", async () => {
   assert.deepEqual(find("--count", "company"), { "x.com": 1, "acme.com": 1 }); assert.equal(find("--limit", "1").found, 2);
   assert.throws(() => execFileSync(process.execPath, [tool, "--nope"], { stdio: "pipe" }));
   assert.match(execFileSync(process.execPath, [tool], { encoding: "utf8" }), /2 found/);
+  assert.deepEqual(subjects("--min", "300", "--currency", "eur"), [A]); assert.deepEqual(subjects("--max", "300"), []); assert.deepEqual(subjects("--number", "re-77"), [A]); assert.deepEqual(subjects("--sort", "total"), [A, B]);
+
+  // Exports
+  const out = (format, name = `x.${format}`, ...more) => { const to = path.join(dir, "out", name); return { to, said: execFileSync(process.execPath, [tool, "--export", format, "--out", to, ...more], { encoding: "utf8" }) }; };
+  const mbox = fs.readFileSync(out("mbox").to, "latin1");
+  assert.match(mbox, /^From news@x\.com Wed Dec 30 09:00:00 2026\n/); assert.equal(mbox.match(/^From /gm).length, 2); assert.ok(mbox.includes("\n>From the start, a line that looks like a new email\n")); assert.ok(!mbox.includes("\r"));
+  const csv = fs.readFileSync(out("csv").to, "utf8");
+  assert.match(csv, /^\ufeffdate,contact,company,subject,/); assert.equal(csv.trim().split("\r\n").length, 3); assert.ok(csv.includes(",'=SUM(1+1) <me@gmail.com>,"), csv); assert.ok(csv.includes("EUR 400.00"));
+  const all = JSON.parse(fs.readFileSync(out("json").to, "utf8")); assert.equal(all.length, 2); assert.equal(all[1].format, "fwdtoai-email-1"); assert.ok(all[1].headers.length > 3);
+  assert.match(out("json", "one.json", "--tag", "invoice").said, /Saved 1 of 1 emails/);
+  for (const format of ["eml", "html"]) { const made = fs.readdirSync(out(format, `as-${format}`).to); assert.equal(made.length, 2); assert.ok(made.every((f) => f.endsWith(`.${format}`))); }
+  assert.throws(() => execFileSync(process.execPath, [tool, "--export", "exe"], { stdio: "pipe" }));
+
 });

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FwdToAI: forward any email, your AI remembers it</title>
+<meta name="description" content="One email address for everything worth keeping. Forward bookings, invoices and contracts, then ask your AI about them later. Free and open source.">
+<link rel="canonical" href="https://fwdtoai.email/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://fwdtoai.email/">
+<meta property="og:title" content="Forward any email. Your AI remembers it.">
+<meta property="og:description" content="One email address for everything worth keeping. Free and open source.">
+<meta property="og:image" content="https://fwdtoai.email/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/font.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a class="logo" href="/"><img src="/favicon.svg" alt="" width="28" height="28">FwdToAI</a>
+  <nav aria-label="Main">
+    <a href="#how">How it works</a>
+    <a href="#questions">Questions</a>
+    <a href="https://github.com/grorapid-labs/fwdtoai">GitHub</a>
+  </nav>
+</header>
+
+<main id="main" class="wrap">
+  <section class="hero">
+    <h1>Forward any email. Your AI remembers it.</h1>
+    <p class="lead">FwdToAI gives you one email address. Send it anything worth keeping: bookings, invoices, contracts. Months later, just ask your AI.</p>
+    <p class="actions"><a class="button" href="#setup">Set it up for free</a> <a href="https://github.com/grorapid-labs/fwdtoai">See the code on GitHub</a></p>
+  </section>
+
+  <section class="demo" aria-label="Example">
+    <div class="pick" role="group" aria-label="Choose an example email">
+      <button type="button" data-example="flight" aria-pressed="true">A flight</button>
+      <button type="button" data-example="flat" aria-pressed="false">A letter from the landlord</button>
+      <button type="button" data-example="invoice" aria-pressed="false">An invoice</button>
+    </div>
+    <div class="scene">
+      <div class="mail">
+        <p class="when">First, you forward it</p>
+        <dl>
+          <div><dt>To</dt><dd>My AI memory</dd></div>
+          <div><dt>Subject</dt><dd id="subject">Fwd: Your booking to Lisbon</dd></div>
+        </dl>
+        <p id="note" class="note">For the summer trip</p>
+        <div class="quote">
+          <p id="sender">From: Example Air</p>
+          <p id="body">Flight EA 204 leaves on 14 May at 07:25 from Terminal 2. One bag of 23 kg is included.</p>
+          <p id="file" class="file">boarding-info.pdf</p>
+        </div>
+      </div>
+      <div class="chat" aria-live="polite">
+        <p class="when" id="later">In May, you ask</p>
+        <p class="ask" id="ask">When is my flight, and can I bring a suitcase?</p>
+        <p class="answer" id="answer">14 May at 07:25 from Terminal 2. Yes, one bag up to 23 kg is included.</p>
+        <p class="source" id="source">Found in the email you forwarded on 3 January.</p>
+      </div>
+    </div>
+    <p class="small">Made-up examples. Your AI answers from the emails you forwarded.</p>
+  </section>
+
+  <div class="thread one">
+    <section id="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><h3>You forward an email</h3><p>From any of your accounts. By hand, or automatically with a filter.</p></li>
+        <li><h3>FwdToAI files it</h3><p>It saves the message, the attachments and who sent it in your own private GitHub folder.</p></li>
+        <li><h3>You ask your AI</h3><p>Open that folder in Claude, Codex or Cursor, and ask in plain words.</p></li>
+      </ol>
+    </section>
+
+    <div class="thread two">
+      <section>
+        <h2>Everything stays easy to find</h2>
+        <ul class="plain">
+          <li><strong>Attachments are kept.</strong> PDFs, photos and other files, up to 5 MB per email.</li>
+          <li><strong>It knows who it is really from.</strong> Even after you forward it.</li>
+          <li><strong>It sorts itself.</strong> Invoices, travel and contracts get a label. Add your own by writing #tax or #client.</li>
+          <li><strong>Your notes count.</strong> Type a line above the email, and your AI can use it too.</li>
+          <li><strong>It picks out the key facts.</strong> Totals, order numbers, invoice numbers and links.</li>
+        </ul>
+      </section>
+
+      <div class="thread three">
+        <section>
+          <h2>It stays yours</h2>
+          <ul class="plain">
+            <li><strong>We never see your emails.</strong> They go straight to your own accounts.</li>
+            <li><strong>It cannot open your inbox.</strong> It only gets what you forward.</li>
+            <li><strong>Strangers cannot write to it.</strong> Emails from people you did not approve are refused. Suspicious ones go to a spam folder.</li>
+            <li><strong>Anyone can check the code.</strong> It is all public.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <section id="setup" class="setup">
+    <div>
+      <h2>Set it up for free</h2>
+      <p>You run it on your own accounts, so nobody sits in between. You need:</p>
+      <ul>
+        <li>a free GitHub account</li>
+        <li>a free Cloudflare account</li>
+        <li>a domain name that does not receive email yet</li>
+      </ul>
+      <p>The guide takes you through it step by step.</p>
+      <p><a class="button" href="https://github.com/grorapid-labs/fwdtoai#set-it-up">Open the setup guide</a></p>
+    </div>
+    <div class="aside">
+      <h3>Does that sound like too much?</h3>
+      <p>We may build a version we run for you, with nothing to set up. If you would use it, tell us.</p>
+      <p><a href="mailto:hello@fwdtoai.email?subject=I%20want%20FwdToAI%20without%20the%20setup">Email hello@fwdtoai.email</a></p>
+    </div>
+  </section>
+
+  <section id="questions" class="faq">
+    <h2>Questions</h2>
+    <details><summary>Which AI does it work with?</summary><p>Any AI tool that can read a GitHub repository, such as Claude, Codex and Cursor. You are not tied to one.</p></details>
+    <details><summary>What does it cost?</summary><p>FwdToAI is free. Personal use should fit the free plans of GitHub and Cloudflare. You pay for your domain name, and for your AI if you use a paid plan.</p></details>
+    <details><summary>Why not connect my whole inbox to my AI?</summary><p>You can, and for some people that is better. FwdToAI is for keeping only what matters. Your AI sees the emails you chose, not everything you ever received.</p></details>
+    <details><summary>Can it forward emails for me?</summary><p>Yes. Set up a filter in Gmail that forwards certain emails to your FwdToAI address, such as every invoice.</p></details>
+    <details><summary>What should I not forward?</summary><p>Passwords and login codes. Deleted emails stay in the history of your GitHub folder. Check with your employer before you forward work email.</p></details>
+    <details><summary>Where do my emails live?</summary><p>In a private folder on your own GitHub account. FwdToAI has no server of its own that keeps them.</p></details>
+    <details><summary>Can I get my emails out again?</summary><p>Yes. Each email is also kept in its original form. You can export them as PDF, as a table for Excel, or as a file that any mail app can import.</p></details>
+    <details><summary>What if I stop using it?</summary><p>Your emails stay where they are, in your GitHub folder. Nothing is deleted.</p></details>
+    <details><summary>Can my AI get things wrong?</summary><p>Yes, like any AI. It is told to name the email it used, so you can check.</p></details>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>FwdToAI is open source, made by <a href="https://grorapidlabs.com">Grorapid Labs</a>. This page has no cookies and no tracking.</p>
+  <p><a href="https://github.com/grorapid-labs/fwdtoai">GitHub</a> <a href="https://github.com/grorapid-labs/fwdtoai/blob/main/SECURITY.md">Security</a> <a href="mailto:hello@fwdtoai.email">Contact</a></p>
+</footer>
+</body>
+</html>
