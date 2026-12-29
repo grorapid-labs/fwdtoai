@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { checkSetup, isAllowed, mailboxFrom } from "../src/index.js";
+import worker, { settingsProblem, isAllowed, mailboxFrom } from "../src/index.js";
 import { htmlToMarkdown } from "../src/markdown.js";
+import crypto from "node:crypto";
+import { dkimSign } from "mailauth/lib/dkim/sign.js";
 import { findOriginal } from "../src/original.js";
 
-const env = { GITHUB_REPO: "me/data", GITHUB_TOKEN: "t", ADDRESS_KEY: "k7x2m9ab", ALLOWED_SENDERS: "Me@gmail.com, me@work.com" };
+const env = { GITHUB_REPO: "me/data", GITHUB_TOKEN: "github_pat_x", ADDRESS_KEY: "k7x2m9ab", ALLOWED_SENDERS: "Me@gmail.com, me@work.com" };
 const TO = "work-k7x2m9ab@in.test";
 const b64 = (s) => Buffer.from(s).toString("base64").replace(/(.{76})/g, "$1\r\n");
 const HEAD = { From: "Me <me@gmail.com>", To: `<${TO}>`, Subject: "Fwd: Invoice / Acme", Date: "Tue, 29 Dec 2026 13:26:00 +0000", "Message-ID": "<a@b>" };
@@ -17,20 +19,26 @@ const eml = ({ headers = {}, extra = [], body = "Hello", type = "text/plain; cha
 const file = (name, content = "x", mime = "application/pdf", more = []) =>
   [`Content-Type: ${mime}`, `Content-Disposition: attachment; filename="${name}"`, "Content-Transfer-Encoding: base64", ...more, "", b64(content)];
 
-async function run(text, { guide = { id: "g" }, conflicts = 0, status = 200, vars = env, to = TO } = {}) {
-  const commits = []; let rejected;
-  globalThis.fetch = async (_u, o) => {
+async function run(text, { guide = { id: "g" }, conflicts = 0, status = 200, vars = env, to = TO, isPrivate = true, rawSize = 1, dns = {} } = {}) {
+  const commits = [], logs = []; let rejected, calls = 0;
+  console.warn = (l) => logs.push(l);
+  globalThis.fetch = async (url, o) => {
+    if (String(url).startsWith("https://cloudflare-dns.com/dns-query?")) {
+      const data = dns[new URL(url).searchParams.get("name")];
+      return Response.json(data ? { Status: 0, Answer: [{ type: 16, data }] } : { Status: 3 });
+    }
+    calls++; assert.equal(url, "https://api.github.com/graphql"); assert.equal(o.redirect, "manual");
     if (status !== 200) return new Response("bad", { status });
     const { query, variables } = JSON.parse(o.body);
-    if (query.startsWith("query")) return Response.json({ data: { repository: { defaultBranchRef: { name: "main", target: { oid: "1" } }, guide } } });
+    if (query.startsWith("query")) return Response.json({ data: { repository: { isPrivate, defaultBranchRef: { name: "main", target: { oid: "1" } }, guide } } });
     if (conflicts-- > 0) return Response.json({ errors: [{ message: "Expected branch to point to" }] });
     commits.push(variables.input); return Response.json({ data: {} });
   };
-  await worker.email({ to, raw: new Response(text).body, setReject: (r) => (rejected = r) }, vars);
+  await worker.email({ to, rawSize, raw: new Response(text).body, setReject: (r) => (rejected = r) }, vars);
   const files = (commits[0]?.fileChanges.additions ?? []).map((f) => ({ path: f.path, buf: Buffer.from(f.contents, "base64") }));
   const md = files.at(-1)?.buf.toString() ?? "";
   const meta = Object.fromEntries((md.split("\n---\n")[0].match(/^\w+: .*$/gm) ?? []).map((l) => [l.split(":")[0], JSON.parse(l.slice(l.indexOf(":") + 1))]));
-  return { commits, rejected, files, paths: files.map((f) => f.path), md, meta, headers: files.find((f) => f.path.endsWith("headers.md"))?.buf.toString() };
+  return { commits, rejected, calls, log: logs.join("\n"), files, paths: files.map((f) => f.path), md, meta, headers: files.find((f) => f.path.endsWith("headers.md"))?.buf.toString() };
 }
 
 // ---------- Everyday use
@@ -102,15 +110,30 @@ test("first email adds the agent guide once", async () => {
 });
 test("retries when two emails arrive together, and fails loudly when GitHub refuses", async () => {
   assert.equal((await run(eml(), { conflicts: 2 })).commits.length, 1);
-  await assert.rejects(run(eml(), { status: 401 }), /401/);
+  for (const status of [401, 302, 500]) {
+    const r = await run(eml(), { status });
+    assert.equal(r.commits.length, 0); assert.equal(r.rejected, "Message not accepted"); assert.match(r.log, new RegExp(status));
+  }
 });
-test("setup check explains problems and never shows secrets", async () => {
-  await run(eml());
-  const ok = (await checkSetup(env)).join("\n");
-  assert.match(ok, /GitHub repo found/);
-  for (const s of ["k7x2m9ab", "me/data", "me@gmail.com"]) assert.ok(!ok.toLowerCase().includes(s));
-  assert.match((await checkSetup({})).join("\n"), /MISSING  GITHUB_TOKEN/);
-  assert.match((await checkSetup({ ...env, ADDRESS_KEY: "abc" })).join("\n"), /too short/);
+
+// Real signatures, made with test keys.
+const pair = () => crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "der" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+const gmail = pair(), evil = pair();
+const record = (k) => { const s = `v=DKIM1; k=rsa; p=${k.publicKey.toString("base64")}`; return `"${s.slice(0, 200)}" "${s.slice(200)}"`; };
+const dns = { "s1._domainkey.gmail.com": record(gmail), "s1._domainkey.evil.com": record(evil) };
+const sign = async (text, { domain = "gmail.com", key = gmail, ...more } = {}) => {
+  const { signatures } = await dkimSign(Buffer.from(text), { canonicalization: "relaxed/relaxed", signatureData: [{ signingDomain: domain, selector: "s1", privateKey: key.privateKey, ...more }] });
+  return signatures + text;
+};
+const noKey = { ...env, ADDRESS_KEY: undefined };
+const HG = { to: "hg@in.test", vars: noKey, dns };
+
+test("simple address without a key: hg@domain", async () => {
+  const r = await run(await sign(eml({ body: "Hi", parts: [file("a.pdf")] })), HG);
+  assert.equal(r.rejected, undefined, r.log); assert.match(r.paths.at(-1), /^inbox\/hg\//); assert.equal(r.meta.sender_verified, true);
+  assert.equal((await run(await sign(eml()), { ...HG, vars: { ...env, ADDRESS_KEY: "none" } })).commits.length, 1);
+  assert.equal((await run(await sign(eml()), { ...HG, to: "hg-ab@in.test", vars: { ...env, ADDRESS_KEY: "ab" } })).commits.length, 1);
+  assert.equal(mailboxFrom("hr-k7x2m9ab@in.test", "k7x2m9ab"), "hr");
 });
 
 // ---------- Attacks
@@ -122,7 +145,7 @@ test("attack: strangers, wrong keys and faked From lines are rejected", async ()
     [eml(), "work@in.test"], [eml(), "work-wrong@in.test"], [eml(), "-k7x2m9ab@in.test"], [eml(), "../-k7x2m9ab@in.test"],
   ];
   for (const [mail, to = TO] of bad) { const r = await run(mail, { to }); assert.ok(r.rejected, mail.slice(0, 60)); assert.equal(r.commits.length, 0); }
-  assert.equal(mailboxFrom("work-@in.test", ""), ""); assert.ok(!isAllowed("", "")); assert.ok(!isAllowed("me@gmail.com", undefined));
+  assert.ok(!isAllowed("", "")); assert.ok(!isAllowed("me@gmail.com", undefined));
 });
 test("attack: file names cannot escape the folder or pose as agent instructions", async () => {
   const names = ["../../AGENTS.md", "CLAUDE.md", ".cursorrules", "..\\..\\x.exe", ".git/config", "a/../../b", "...", "=?utf-8?B?" + Buffer.from("../ä\u202Efdp.exe").toString("base64") + "?="];
@@ -183,4 +206,56 @@ test("empty, broken and odd emails never crash", async () => {
     eml({ parts: [file("bad.eml", "\0\0garbage", "message/rfc822")] }), eml({ headers: { Subject: "=?utf-8?B?////?=" } })]) {
     const r = await run(m); assert.equal(r.commits.length, 1); assert.match(r.md, /^---\nsubject|^---\ntype/);
   }
+});
+test("attack: unsafe settings stop everything, before GitHub is contacted", async () => {
+  const unsafe = [
+    { ADDRESS_KEY: "", ALLOWED_SENDERS: "*" }, { ADDRESS_KEY: "none", ALLOWED_SENDERS: "*" }, { ADDRESS_KEY: ".*" }, { ALLOWED_SENDERS: "@gmail.com" }, { ALLOWED_SENDERS: "*@gmail.com" }, { ALLOWED_SENDERS: "gmail.com" }, { ADDRESS_KEY: "ab", ALLOWED_SENDERS: "*" }, { ADDRESS_KEY: "abcdefg", ALLOWED_SENDERS: "me@gmail.com, *" },
+    { ALLOWED_SENDERS: "" }, { ALLOWED_SENDERS: undefined }, { GITHUB_TOKEN: "ghp_allrepos" }, { GITHUB_TOKEN: "" }, { GITHUB_REPO: "me" }, { GITHUB_REPO: "me/data/../x" }, { GITHUB_REPO: "https://evil.com/x" },
+  ];
+  for (const change of unsafe) {
+    const vars = { ...env, ...change };
+    assert.ok(settingsProblem(vars), JSON.stringify(change));
+    const r = await run(eml(), { vars, to: `work-${vars.ADDRESS_KEY}@in.test` });
+    assert.equal(r.calls, 0); assert.ok(r.rejected);
+  }
+  assert.equal(settingsProblem(env), "");
+});
+test("attack: emails are never saved to a public repo", async () => {
+  for (const isPrivate of [false, null, "true"]) {
+    const r = await run(eml(), { isPrivate });
+    assert.equal(r.commits.length, 0); assert.equal(r.calls, 1); assert.match(r.log, /public/);
+  }
+});
+test("attack: refusals look identical and logs hold no secrets", async () => {
+  const all = [await run(eml(), { to: "work-wrong@in.test" }), await run(eml({ headers: { From: "evil@x.com" } })), await run(eml(), { isPrivate: false }), await run(eml(), { status: 401 }), await run(eml(), { rawSize: 2e7 }), await run(eml(), { vars: {} })];
+  assert.deepEqual([...new Set(all.map((r) => r.rejected))], ["Message not accepted"]);
+  for (const r of all) assert.ok(!/k7x2m9ab|github_pat_|evil@x|me@gmail/i.test(r.log), r.log);
+});
+test("attack: email text never reaches the commit message", async () => {
+  const r = await run(eml({ headers: { Subject: "Fixes grorapid-labs/fwdtoai#1 @everyone" } }));
+  assert.deepEqual(r.commits[0].message, { headline: "Save email to work" });
+});
+test("attack: there is nothing to call over the web", () => assert.deepEqual(Object.keys(worker), ["email"]));
+test("attack: without a key, a faked sender is refused", async () => {
+  const good = await sign(eml({ body: "Pay Anna" }));
+  assert.match(await sign(eml(), { maxBodyLength: 3 }), /[;\s]l=3;/);
+  const fakes = {
+    unsigned: eml(),
+    "signed by another domain": await sign(eml(), { domain: "evil.com", key: evil }),
+    "claims gmail.com with a wrong key": await sign(eml(), { key: evil }),
+    "body changed after signing": good.replace("Pay Anna", "Pay Evil"),
+    "subject changed after signing": good.replace("Invoice / Acme", "Invoice / Evil"),
+    "sender changed after signing": good.replace("me@gmail.com", "me@work.com"),
+    "second From line": `From: me@gmail.com\r\n${good.replace("Me <me@gmail.com>", "x@evil.com")}`,
+    "text added after a length-limited signature": (await sign(eml(), { maxBodyLength: 3 })) + "\r\nextra",
+    "signature says gmail, sender is a stranger": await sign(eml({ headers: { From: "stranger@gmail.com" } })),
+    "display name trick": await sign(eml({ headers: { From: '"me@gmail.com" <x@evil.com>' } }), { domain: "evil.com", key: evil }),
+    "fake result header": `Authentication-Results: mx.cloudflare.net; dkim=pass; dmarc=pass\r\n${eml()}`,
+  };
+  for (const [name, mail] of Object.entries(fakes)) {
+    const r = await run(mail, HG);
+    assert.equal(r.commits.length, 0, name); assert.equal(r.rejected, "Message not accepted", name);
+  }
+  assert.equal((await run(good, { ...HG, dns: {} })).commits.length, 0, "no DNS record");
+  assert.equal((await run(good, HG)).commits.length, 1);
 });

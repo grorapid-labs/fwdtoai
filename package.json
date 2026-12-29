@@ -10,11 +10,12 @@
     "test": "node --test"
   },
   "dependencies": {
-    "htmlparser2": "^12.0.0",
-    "postal-mime": "^4.3.1"
+    "htmlparser2": "12.0.0",
+    "mailauth": "8.2.1",
+    "postal-mime": "4.3.1"
   },
   "devDependencies": {
-    "wrangler": "^4.177.0"
+    "wrangler": "4.177.0"
   },
   "cloudflare": {
     "bindings": {
@@ -25,11 +26,14 @@
         "description": "GitHub token that can write to that repo only. [Create one](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&contents=write)"
       },
       "ALLOWED_SENDERS": {
-        "description": "Email addresses you forward from, separated by commas. Use `*` to accept every sender."
+        "description": "Email addresses you forward from, separated by commas. Only these can save emails. `*` accepts everyone, and only works with an `ADDRESS_KEY` of 8 or more characters."
       },
       "ADDRESS_KEY": {
-        "description": "A secret for your email address. Use about 10 random letters and numbers, no spaces or symbols."
+        "description": "Optional. Type `none` for a simple address such as `hg@yourdomain.com`. Or enter 10 or more random letters and numbers for a secret address such as `hg-k7x2m9ab4c@yourdomain.com`"
       }
     }
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

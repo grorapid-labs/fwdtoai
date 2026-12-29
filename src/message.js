@@ -12,7 +12,7 @@ const EXTENSIONS = { "message/rfc822": "eml", "text/calendar": "ics", "applicati
 
 export const parseEmail = (raw) => PostalMime.parse(raw, PARSE);
 
-export async function toFiles(mail, { mailbox, key = "", now = new Date() }) {
+export async function toFiles(mail, { mailbox, key = "", verified = false, now = new Date() }) {
   // The secret part of your address never goes into the repo.
   const redact = (s) => (key ? s.replace(new RegExp(`-${key}(?=@|%40|=)`, "gi"), "-KEY") : s);
   const date = safeDate(mail.date, now);
@@ -37,6 +37,7 @@ export async function toFiles(mail, { mailbox, key = "", now = new Date() }) {
     type,
     mailbox,
     from: address(mail.from),
+    sender_verified: verified,
     from_name: oneLine(mail.from?.name),
     to: people(mail.to),
     cc: people(mail.cc),

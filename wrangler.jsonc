@@ -4,6 +4,11 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true }
+  // No public web address, so nobody can call this Worker over the web
+  // or use up your Cloudflare request limit that way.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Logs our own short messages only. Automatic logs would include your secret address.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
   // Settings are stored as secrets. See .dev.vars.example
 }
