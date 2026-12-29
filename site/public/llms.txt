@@ -1,8 +1,0 @@
-# FwdToAI
-
-> Forward any email to one address. It is saved as a markdown file, with its attachments, in your own private GitHub repo, so your AI can answer questions about it later.
-
-- Free, open source (MIT) and self-hosted on Cloudflare Workers. There is no hosted version yet.
-- Needs: a GitHub account, a Cloudflare account, and a domain that does not already receive email.
-- Code and setup guide: https://github.com/grorapid-labs/fwdtoai
-- Security: https://github.com/grorapid-labs/fwdtoai/blob/main/SECURITY.md

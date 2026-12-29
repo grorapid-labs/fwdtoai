@@ -8,7 +8,7 @@
   // or use up your Cloudflare request limit that way.
   "workers_dev": false,
   "preview_urls": false,
-  // Logs our own short messages only. Automatic logs would include your secret address.
+  // Logs our own short messages only. Automatic logs would include email addresses.
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
   // Settings are stored as secrets. See .dev.vars.example
 }

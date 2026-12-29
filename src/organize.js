@@ -79,9 +79,11 @@ export function spamReasons({ mail, markdown, names, verified }) {
   return points >= 3 ? reasons : [];
 }
 
-// [www.mybank.com](https://other.site) is a classic trick.
+// [www.mybank.com](https://other.site) is a classic trick. The text must be an address,
+// not just start with a name such as "Make.com Automation Specialist".
 function fakeLink(markdown) {
-  for (const [, shown, real] of markdown.slice(0, 200_000).matchAll(/\[(?:https?:\/\/)?(?:www\.)?([a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4})[^\]\n]{0,200}\]\(https?:\/\/([^/)\s?#]{1,200})/gi)) {
+  for (const [, start, shown, rest, real] of markdown.slice(0, 200_000).matchAll(/\[\W{0,4}((?:https?:\/\/)?(?:www\.)?)([a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4})([^\]\n]{0,200})\]\(https?:\/\/([^/)\s?#]{1,200})/gi)) {
+    if (!start && !/^(?:[/?#:]\S*)?\W{0,4}$/.test(rest)) continue;
     if (getDomain(shown) && getDomain(shown) !== getDomain(real)) return true;
   }
   return false;

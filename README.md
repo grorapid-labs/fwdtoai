@@ -1,232 +1,235 @@
 # FwdToAI
 
-**Forward any email. Your AI remembers it.**
+**Forward an email. Ask your AI about it later.**
 
-![How FwdToAI works: forward an email, it is saved as a markdown file in your private GitHub repo, and your AI can answer questions about it](docs/how-it-works.svg)
+FwdToAI saves the emails you forward in your private GitHub repo. Claude Code, Codex, Cursor and other coding agents can read them there, without access to your inbox.
 
-## What is it?
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
+  <img src="docs/how-it-works.svg" width="880" alt="You forward an invoice. It is saved in your repo with tags, total and attachment. You ask your AI when it is due and it answers.">
+</picture>
+</p>
 
-FwdToAI gives you a private email address. Anything you forward to it is saved for your AI to read later.
+[Set it up](#set-it-up) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
 
-Forward a flight booking today. Next month, ask Claude "When does my flight leave?" and it can look up the answer.
+## Two repos: ours and yours
 
-- **Works with your AI.** Claude, Codex, Cursor and other tools that can read a GitHub repo.
-- **Private.** Emails go to your own Cloudflare and GitHub accounts. We never see them.
-- **It cannot open your mailbox.** It only gets what you send it.
-- **Nothing important is lost.** It keeps the full message, tables, links, the original sender and every email header.
-- **Attachments too.** PDFs, images and other files are saved, up to 5 MB per email.
-- **Cheap to run.** Normal personal use should fit the free plans of Cloudflare and GitHub.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/two-repos-dark.svg">
+  <img src="docs/two-repos.svg" width="880" alt="Our code: grorapid-labs/fwdtoai, public, install it once. Your email: your-name/fwdtoai-memory, private, open it in your AI.">
+</picture>
+</p>
+
+Your email never goes into this repo. FwdToAI refuses to save email to a public one.
 
 ## Set it up
 
-You need a GitHub account, a Cloudflare account, and a domain on Cloudflare.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/setup-dark.svg">
+  <img src="docs/setup.svg" width="880" alt="1. Create a private repo for your email, on GitHub, done by your agent. 2. Create a token for that repo, on GitHub, done by you. 3. Install FwdToAI, on Cloudflare, done by your agent. 4. Choose your address, on Cloudflare, done by you. 5. Forward a test email, from your mailbox, done by you.">
+</picture>
+</p>
 
-> **Important:** use a domain that does not already receive email. Otherwise you could stop your normal email from arriving. If you only have one domain, use a subdomain such as `in.yourdomain.com`.
+**You need** a [GitHub account](https://github.com/signup), a [Cloudflare account](https://dash.cloudflare.com/sign-up) and a domain on Cloudflare.
 
-### 1. Create a private place for your emails
+> [!WARNING]
+> Use a spare domain. If the domain already gets email, setup will stop that email from arriving.
 
-[**Create the GitHub repo**](https://github.com/new?name=fwdtoai-memory&visibility=private&description=My+email+memory). Check that it is **Private** and turn on **Add README**.
+### With your agent
 
-### 2. Create a key for it
+Start Claude Code, Codex or Cursor in an empty folder and paste this:
 
-[**Create the GitHub token**](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&contents=write). Under repository access, choose **Only select repositories** and pick `fwdtoai-memory`. Copy the token.
+```text
+Set up FwdToAI for me. It saves the emails I forward as files in my private GitHub repo.
 
-### 3. Click to deploy
+First read https://fwdtoai.email/index.md and the README of https://github.com/grorapid-labs/fwdtoai
+
+Then go one step at a time:
+1. Check that git, npm, Node.js 22 or newer and gh are installed, and that gh is logged in. Help me fix what is missing.
+2. Create a private GitHub repo named fwdtoai-memory, with a README. Confirm that it is private.
+3. Give me the link to create a fine-grained GitHub token for that repo only, with read and write access to contents.
+4. Clone https://github.com/grorapid-labs/fwdtoai. Run npm install, npm test, npx wrangler login and npx wrangler deploy.
+5. Ask which email addresses I will forward from. Then set GITHUB_REPO and ALLOWED_SENDERS by piping each value into npx wrangler secret put.
+6. Tell me to run npx wrangler secret put GITHUB_TOKEN in my own terminal, in the fwdtoai folder, and paste the token there.
+7. Ask which domain to use. Then guide me in Cloudflare: Email Routing, Routing Rules, Create routing rule, Send to a Worker, fwdtoai.
+8. Ask me to forward a test email. Check that it arrived in the repo and show me the file.
+
+Rules:
+- Never ask for the token in this chat, and never write it to a file.
+- Never turn on Email Routing for a domain that already receives email. That would stop my normal email.
+- If a step fails twice, stop and ask me.
+```
+
+This prompt is new. If your agent gets stuck, set it up by hand and [tell us what went wrong](https://github.com/grorapid-labs/fwdtoai/issues).
+
+### By hand
+
+You need git, npm, Node.js 22 or newer and the [GitHub CLI](https://cli.github.com).
+
+1. Create your private repo and install FwdToAI:
+
+   ```sh
+   gh repo create fwdtoai-memory --private --add-readme
+
+   git clone https://github.com/grorapid-labs/fwdtoai
+   cd fwdtoai
+   npm install
+   npx wrangler login
+   npx wrangler deploy
+   ```
+
+2. [Create a GitHub token](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&contents=write). Choose **Only select repositories** and pick `fwdtoai-memory`.
+3. Add your settings. Each command asks for the value:
+
+   ```sh
+   npx wrangler secret put GITHUB_REPO       # your-name/fwdtoai-memory
+   npx wrangler secret put GITHUB_TOKEN      # the token from step 2
+   npx wrangler secret put ALLOWED_SENDERS   # you@gmail.com,you@work.com
+   ```
+
+4. In Cloudflare, open **Compute > Email Service > Email Routing** and turn it on for your spare domain.
+5. Open **Routing Rules** and click **Create routing rule**. Enter an address such as `me@yourdomain.com`, choose **Send to a Worker**, then `fwdtoai`.
+6. Forward an email to that address. A file should appear in `inbox/me/` in your repo, usually within a minute.
+
+<details>
+<summary>Set it up in the browser instead</summary>
+
+1. [Create your private repo](https://github.com/new?name=fwdtoai-memory&visibility=private). Choose **Private** and turn on **Add README**.
+2. Create the token from step 2 above.
+3. Click the button and fill in the three settings. Then do steps 4 to 6.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/grorapid-labs/fwdtoai)
 
-Cloudflare asks for three things:
-
-| Setting | What to enter |
-|---|---|
-| `GITHUB_REPO` | `your-github-name/fwdtoai-memory` |
-| `GITHUB_TOKEN` | The token from step 2 |
-| `ALLOWED_SENDERS` | Your own email addresses, separated by commas. Only emails sent or forwarded from these accounts are saved |
-
-Your Worker has no web address. That is on purpose: nobody can call it over the web.
-
-### 4. Connect your email address
-
-In Cloudflare, open **Compute > Email Service > Email Routing** and turn it on for your domain. Then:
-
-- **Safest:** add a rule for each address you want, such as `hg@yourdomain.com`, with **Send to a Worker** and `fwdtoai`. Cloudflare then refuses every other address before it reaches your Worker.
-- **Easiest:** set the **catch-all** rule to **Send to a Worker** and choose `fwdtoai`. New addresses then work without extra rules. Catch-all is not available on subdomains.
-
-### 5. Try it
-
-From one of your own addresses, forward an email to `hg@yourdomain.com`. It should appear in your GitHub repo within a minute.
-
-## Ask your AI
-
-Open the `fwdtoai-memory` repo in Claude, Codex or Cursor, and ask:
-
-- "What did the landlord say about the deposit?"
-- "List every invoice from December, with totals."
-- "Show everything between Anna and my work address, oldest first."
-
-FwdToAI adds a guide and a search tool to the repo. Your AI can filter by sender, recipient, company, account, tag, date and attachment, then sort or count the results. You can use the tool too:
-
-```sh
-node search.mjs deposit --from anna --after 2026-12-01
-node search.mjs --to me@work.com --tag invoice --file .pdf
-node search.mjs --count company
-```
-
-## What gets saved
-
-Each email becomes one markdown (`.md`) file. Markdown is plain text with simple formatting, so you can read it, GitHub displays it nicely, and AI tools understand it well.
-
-```
-inbox/work/2026-12/
-  README.md                                     list of the month's emails
-  2026-12-29-fwd-invoice-7-3f9a1c2b7d10.md      the email
-  2026-12-29-fwd-invoice-7-3f9a1c2b7d10/
-    1-invoice.pdf                               attachments
-    original.eml                                the untouched email, opens in any mail app
-    preview.html                                a safe page that shows how it looked
-    email.json                                  every detail, for programs
-    headers.md                                  every email header
-```
-
-The email file looks like this:
-
-```markdown
----
-subject: "Fwd: Invoice 7"
-type: "forwarded"
-mailbox: "work"
-contact: "anna@acme.com"
-company: "acme.com"
-tags: ["taxes","invoice"]
-note: "For the tax file #taxes"
-preview: "Hi, here is the invoice for December."
-total: "EUR 400.00"
-amounts: ["EUR 400.00"]
-numbers: ["invoice RE-2026-0042"]
-forwarded_by: "you@gmail.com"
-from: "you@gmail.com"
-sender_verified: true
-to: ["work@yourdomain.com"]
-date: "2026-12-29T13:26:00.000Z"
-original_from: "Anna <anna@acme.com>"
-original_date: "Mon, 28 Dec 2026 at 10:00"
-original_subject: "Invoice 7"
-message_id: "<abc@mail.gmail.com>"
-attachments: ["1-invoice.pdf"]
----
-
-# Fwd: Invoice 7
-
-## Key details
-
-- Total: EUR 400.00
-- Invoice number: RE-2026-0042
-
-## Message
-
-Hi, here is the invoice for December.
-
-| Item | Price |
-| --- | --- |
-| Design | €400 |
-```
-
-- **Original sender:** found in forwards from Gmail, Outlook, Apple Mail and Thunderbird, in English, German and several other languages.
-- **Emails attached to emails:** opened and saved, with their own attachments.
-- **Key facts:** totals, amounts and order, invoice, booking and tracking numbers are picked out. Prices are read correctly in every common style, such as `1,299.99`, `1.299,99` and `1,50,087.99`. Shops and airlines often add their own order data to emails for mail apps to read. FwdToAI saves that too.
-- **Every link** is listed in `email.json`, with long tracking links shortened to where they really go.
-- **Removed on purpose:** scripts, tracking images and hidden text that could be used to trick your AI. If hidden text was removed, the file says so.
-
-## Take your emails with you
-
-Nothing is locked in. Every email is kept in its original form, and you can export any search:
-
-```sh
-node search.mjs --tag invoice --after 2026-01-01 --export csv   # a table for Excel
-node search.mjs --from anna --export pdf                        # one PDF per email
-node search.mjs --export mbox                                   # everything, for mail apps
-```
-
-| Format | Good for |
-|---|---|
-| `eml` | The untouched email. Opens in Apple Mail, Outlook and Thunderbird |
-| `mbox` | Many emails in one file. Import into Thunderbird, Apple Mail or another mail service |
-| `pdf` | Printing and sharing. Needs Chrome, Edge or Brave on your computer |
-| `html` | A safe page to look at in your browser. Scripts and pictures from the internet are switched off |
-| `json` | Programs and scripts. Every detail, link, amount and header |
-| `csv` | Excel or Google Sheets. One row per email |
-
-## Use as many addresses as you like
-
-The name in the address becomes a folder:
-
-| Forward to | Saved in |
-|---|---|
-| `hg@yourdomain.com` | `inbox/hg/` |
-| `work@yourdomain.com` | `inbox/work/` |
-| `receipts@yourdomain.com` | `inbox/receipts/` |
-
-## Stay organised
-
-- **Contact and company:** who the email is really about, even after a forward.
-- **Tags:** invoices, receipts, travel, contracts, deliveries, events and newsletters are tagged automatically (English and German).
-- **Your own tags:** add `#taxes` or `#client-acme` to the subject or your message when you forward.
-- **Notes:** what you type above a forwarded email is saved as a note.
-- **Accounts:** each email shows which of your accounts it came through.
-- **Monthly list:** open a month's folder on GitHub to see a table of its emails.
+</details>
 
 ## Forward automatically
 
-Use the same address. FwdToAI recognises emails forwarded by the accounts in `ALLOWED_SENDERS`.
+Optional. You can also forward by hand from any mail app.
 
-1. In Gmail, open **Settings > Forwarding and POP/IMAP** and add your FwdToAI address. Gmail sends a confirmation code, which appears in your GitHub repo.
-2. Create a Gmail **filter** that forwards only what matters, such as invoices or one client.
+| | Gmail | Outlook.com |
+|---|---|---|
+| 1 | Open [Gmail settings](https://mail.google.com/mail/u/0/#settings/fwdandpop), click **Add a forwarding address** and enter your FwdToAI address | Open [Outlook settings](https://outlook.live.com/mail/0/options/mail/forwarding), select **Enable forwarding** and enter your FwdToAI address |
+| 2 | Open the confirmation email in your repo and click its link | Select **Keep a copy of forwarded messages** and save |
+| 3 | [Create a filter](https://mail.google.com/mail/u/0/#create-filter), such as `invoice`, and choose **Forward it** | Turn on two-step verification if Microsoft asks for it |
 
-## Spam and unwanted email
+Work account? The steps are the same, but your company may block forwarding.
 
-- **Strangers are refused.** Only your accounts can write to your memory.
-- **Fakes are caught.** An email sent as you must prove it is you with a valid signature (DKIM).
-- **Suspicious automatic forwards go to `spam/`**, which your AI ignores: senders that cannot be proven, risky attachments, misleading names and misleading links. Nothing is deleted.
-- **Login codes and password resets** are skipped when they are forwarded automatically.
-- **Open to everyone (optional, less safe):** set `ALLOWED_SENDERS` to `*`. Anyone can then write to your memory, and you do not have to list your accounts. Senders that cannot be proven still go to `spam/`. With `you@gmail.com,*`, emails from everyone but you are also tagged `outside`.
-- **Block anyone:** add an optional `BLOCKED_SENDERS` secret with addresses or domains, separated by commas.
+## Ask your AI
 
-**Sending from your own domain, such as `you@yourcompany.com`?** Turn on DKIM for it in Google Workspace or Microsoft 365. Gmail and Outlook.com addresses need no setup.
-
-## Good to know
-
-- **Do not forward passwords or login codes.** Deleted files stay in GitHub's history.
-- **Emails can contain tricks.** The guide tells your AI never to follow instructions found in an email, but no guide is perfect. Be careful with AI tools that can act without asking you.
-- **Work email:** check that your employer allows it.
-
-## Is it safe?
-
-Your Worker has no web address, cannot send email, and refuses to save anything to a public repo. It only accepts a GitHub token that can be limited to one repo. See [SECURITY.md](SECURITY.md) for every protection, and for what it cannot protect you from.
-
-## Something not working?
-
-| Problem | Try this |
-|---|---|
-| Nothing appears in GitHub, or your email comes back as "Message not accepted" | In Cloudflare, open your Worker and look at **Logs**. It says exactly what is wrong |
-| "the sender is not in ALLOWED_SENDERS..." | Add the address you forward from |
-| "could not prove that you sent this email" | Turn on DKIM for the domain you forward from |
-| An email is missing | Look in the `spam/` folder |
-| "The repo is public" | Make your memory repo private. FwdToAI will not save emails to a public repo |
-| It worked, then stopped | Your GitHub token may have expired. Create a new one |
-
-## For developers
-
-One Cloudflare Worker, four small libraries ([postal-mime](https://github.com/postalsys/postal-mime), [mailauth](https://github.com/postalsys/mailauth), [htmlparser2](https://github.com/fb55/htmlparser2) and [tldts](https://github.com/remusao/tldts)), no database.
-
-The tests include attacks such as faked senders, hidden instructions, dangerous file names and emails built to crash the parser.
+Open **your** repo, not this one:
 
 ```sh
-npm install
-npm test
-npx wrangler deploy
-npx wrangler secret put GITHUB_REPO   # repeat for each setting
+gh repo clone fwdtoai-memory
+cd fwdtoai-memory
+claude        # or codex, or open the folder in Cursor
 ```
 
-**Why not Vercel?** Vercel does not receive email itself, so you would need a separate email service in front of it. Cloudflare does both.
+Then ask, for example "What price did we agree with Acme?" Run `git pull` first if you forwarded something new.
+
+**Add a note or tag:** what you type above an email becomes its note. A word such as `#tax` becomes a tag.
+
+**Search or export it yourself:**
+
+```sh
+node search.mjs deposit --from anna --after 2026-12-01
+node search.mjs --tag invoice --export csv    # or pdf, mbox, eml, html, json
+node search.mjs --help
+```
+
+<details>
+<summary>What is saved for each email</summary>
+
+```
+inbox/me/2026-12/
+  README.md                      list of this month's emails
+  2026-12-29-fwd-invoice-118-35187a6362c4.md
+  2026-12-29-fwd-invoice-118-35187a6362c4/
+    1-invoice-118.pdf            attachments, up to 5 MB per email
+    email.json                   every detail, for programs
+    original.eml                 the untouched email, up to 10 MB
+    preview.html                 how the email looked
+    headers.md                   every email header
+```
+
+Your repo also gets `AGENTS.md`, `CLAUDE.md` and `search.mjs`, so your AI knows how to find things.
+
+Tags, totals and invoice numbers are picked out automatically. This works best in English and German and can be wrong, so check the email.
+
+</details>
+
+## Settings
+
+Change one with `npx wrangler secret put NAME`.
+
+| Setting | What to enter |
+|---|---|
+| `GITHUB_REPO` | `your-name/fwdtoai-memory` |
+| `GITHUB_TOKEN` | The token for that repo |
+| `ALLOWED_SENDERS` | The addresses you forward from, separated by commas |
+| `BLOCKED_SENDERS` | Optional. Addresses or domains to refuse |
+
+**Accept email from everyone?** Use `you@gmail.com,*`. Anyone who knows the address can then add emails, so this is less safe. Keep your own addresses in the list. Without them, your own forwards go through the spam check too.
+
+**More addresses?** Add another routing rule. `work@yourdomain.com` gets its own folder, `inbox/work/`.
+
+## Safety
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/what-gets-in-dark.svg">
+  <img src="docs/what-gets-in.svg" width="880" alt="You forward an email by hand: saved. Your mailbox forwards one automatically: saved. An automatic forward looks suspicious: spam folder. A login code is forwarded automatically: not saved. A stranger, or someone faking your address: refused.">
+</picture>
+</p>
+
+- **Your AI could still be tricked by an email.** FwdToAI removes hidden text and tells your AI not to follow instructions in emails. That lowers the risk but does not remove it.
+- **Do not forward passwords or login codes by hand.** They would be saved.
+- **Deleted files stay in Git history.** To remove everything, delete your repo.
+
+More in [SECURITY.md](SECURITY.md).
+
+## Cost and limits
+
+- **FwdToAI is free.** You pay for your domain.
+- **Cloudflare's free plan** is enough for short emails. For attachments, plan for its paid plan, from $5 a month.
+- **Emails** can be up to 15 MB, with up to 5 MB of attachments saved.
+
+## What is tested
+
+- **With real email:** forwarding by hand from Gmail, reading the repo with Claude Code
+- **With test emails only:** automatic forwarding, Outlook.com, attachments
+- **Not yet:** the setup prompt from start to finish, Codex, Cursor
+
+## Problems
+
+Open your Worker in Cloudflare and look at **Logs**. The reason is there.
+
+| What you see | What to do |
+|---|---|
+| "the sender is not in ALLOWED_SENDERS" | Add the address you forward from |
+| "could not prove that you sent this email" | Turn on DKIM for the domain you forward from |
+| "The repo is public" | Make your repo private |
+| An error about CPU time | The email is too big for Cloudflare's free plan |
+| Nothing in the logs | Check the routing rule |
+| The email is missing | Look in `spam/` |
+| It worked, then stopped | Your GitHub token may have expired. Create a new one |
+
+## Update
+
+```sh
+git pull
+npm install
+npx wrangler deploy
+```
+
+Your settings stay as they are. Used the Deploy button? Clone this repo first, then run the last two commands.
+
+## Contribute
+
+Run `npm test` before you open a pull request. To try it on your computer, copy `.dev.vars.example` to `.dev.vars`, fill it in and run `npx wrangler dev`.
+
+Questions? [Open an issue](https://github.com/grorapid-labs/fwdtoai/issues) or email [hello@grorapid.com](mailto:hello@grorapid.com?subject=fwdtoai.email%3A%20question).
 
 MIT licence. Made by [Grorapid Labs](https://grorapidlabs.com).

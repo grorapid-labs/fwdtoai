@@ -1,7 +1,7 @@
 {
   "name": "fwdtoai",
-  "version": "0.2.0",
-  "description": "Forward any email. Your AI remembers it.",
+  "version": "0.2.1",
+  "description": "Saves the emails you forward in your private GitHub repo, for your AI to read.",
   "license": "MIT",
   "private": true,
   "type": "module",

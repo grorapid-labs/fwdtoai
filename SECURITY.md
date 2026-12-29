@@ -2,20 +2,20 @@
 
 ## Report a problem
 
-Please use **Security > Report a vulnerability** on GitHub. Do not open a public issue.
+Email [hello@grorapid.com](mailto:hello@grorapid.com?subject=fwdtoai.email%3A%20security%20problem) with "fwdtoai.email: security problem" as the subject. Please do not open a public issue, and do not include real emails or tokens.
 
 ## What protects you
 
 | Risk | Protection |
 |---|---|
 | Someone calls your Worker over the web | It has no web address |
-| Someone uses it to send spam | It has no permission to send, forward or reply to email |
+| Someone uses it to send spam | The code never sends, forwards or replies to email |
 | Your emails end up in a public repo | It checks before every save and stops if the repo is not private |
 | Your GitHub token is misused | Only fine-grained tokens are accepted. Limit yours to the one memory repo. It is sent only to GitHub. The only other address the Worker contacts is Cloudflare DNS |
 | Someone fakes your sender address | Every email sent as you must carry a valid signature (DKIM) from your own provider |
 | Someone allows everyone by mistake | Nothing is saved until `ALLOWED_SENDERS` is set, and `*` has to be typed on purpose. Emails from unlisted senders are marked `from_outside` |
 | Someone makes an email look automatically forwarded by you | It only counts if Cloudflare confirms that it really came from your email provider (SPF) |
-| Someone pretends to be your bank or client | Automatic forwards from senders that cannot be proven go to the spam folder |
+| Someone pretends to be your bank or client | Automatic forwards from senders that cannot be proven go to the spam folder. So do links that show one website and open another |
 | Your AI trusts a fake sender | Every email is marked with whether its sender is proven |
 | Settings are missing or unsafe | Nothing is saved until they are fixed. The reason is in your logs |
 | Someone tests which addresses or senders work | Every refusal looks the same |

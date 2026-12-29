@@ -263,6 +263,12 @@ test("attack: the preview page cannot run, load or redirect anything", async () 
   assert.match(r.page, /Content-Security-Policy" content="default-src 'none'/); assert.ok(!/evil\(\)|t\.co/.test(r.page)); assert.match(r.page, /<title>Fwd: Invoice \/ Acme<\/title>/);
   assert.match((await run(eml({ headers: { Subject: "</title><script>x()</script>" }, body: "a <b> & c" }))).page, /<title>&lt;\/title&gt;&lt;script&gt;.*<pre[^>]*>a &lt;b&gt; &amp; c/s);
 });
+test("a product name that looks like a web address is not a fake link", async () => {
+  const spam = async (text) => (await run(eml({ headers: { From: "Jobs <jobs@jobs.com>" }, type: "text/html; charset=utf-8", body: `<p><a href="https://www.linkedin.com/jobs/1">${text}</a></p>` }), AUTO("jobs.com"))).paths.at(-1).startsWith("spam/");
+  for (const text of ["Make.com Automation Specialist", "Monday.com is hiring", "<b>Make.com</b> expert", "See www.linkedin.com", "linkedin.com/jobs"]) assert.equal(await spam(text), false, text);
+  for (const text of ["www.mybank.com", "mybank.com", "https://mybank.com/login", "<b>mybank.com</b>", "www.mybank.com sign in", "mybank.com/login"]) assert.equal(await spam(text), true, text);
+});
+
 test("attack: suspicious automatic forwards go to the spam folder", async () => {
   const x = (more) => eml({ headers: { From: "x@evil.com" }, ...more });
   const cases = [
