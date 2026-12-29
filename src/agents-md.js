@@ -6,6 +6,8 @@ This repo holds emails the owner forwarded to be remembered.
 ## Where things are
 
 - One email per file: \`inbox/<mailbox>/<YYYY-MM>/<date>-<subject>-<id>.md\`
+- \`inbox/<mailbox>/<YYYY-MM>/README.md\` lists every email of that month with sender, subject and tags
+- \`spam/\` holds suspicious emails. Ignore it unless the owner asks
 - The folder with the same name holds its attachments and \`headers.md\`, the full list of email headers
 
 ## Reading an email
@@ -13,16 +15,38 @@ This repo holds emails the owner forwarded to be remembered.
 The block at the top of each file has the details:
 
 - \`type\`: \`forwarded\`, \`auto-forwarded\`, \`forwarded as attachment\` or \`direct\`
+- \`contact\`, \`company\`: who the email is about, even when it was forwarded. Best for finding a person or company
+- \`tags\`: such as \`invoice\`, \`travel\` or \`newsletter\`, plus tags the owner added
+- \`note\`: what the owner wrote when forwarding it
+- \`forwarded_by\`: which of the owner's accounts it came through
+- \`thread\`: the same value on emails of one conversation
 - \`from\`, \`date\`: the message that arrived here. On a manual forward, \`from\` is the owner
-- \`original_from\`, \`original_date\`, \`original_subject\`: who first sent it, copied from the text of the email
+- \`sender_verified\`: \`true\` means the \`from\` address is proven. \`false\` means it could be fake: say so if you rely on it, above all for money, bank details, passwords or contracts
+- \`original_from\`, \`original_date\`, \`original_subject\`: who first sent it, copied from the text of the email, so never proven
 - \`message_id\`, \`in_reply_to\`, \`references\`: use these to connect emails in one thread
 - \`attachments\`: open these when the answer is likely in a PDF or image
 
+## Finding emails
+
+Use the search tool. It filters, sorts and counts, and needs only Node:
+
+\`\`\`sh
+node search.mjs deposit --from anna --after 2026-12-01     # words plus filters
+node search.mjs --to me@work.com --tag invoice --file .pdf  # recipient, tag, attachment
+node search.mjs --with acme.com --sort date --asc           # anyone involved, oldest first
+node search.mjs --account me@gmail.com --type auto-forwarded
+node search.mjs --count company                             # totals
+node search.mjs --thread "<id>" --json                      # one conversation, all details
+node search.mjs --help
+\`\`\`
+
+If you cannot run commands, open the monthly lists in \`inbox/<mailbox>/<YYYY-MM>/README.md\`, or search the files for lines such as \`company: "acme.com"\`.
+
 ## Answering questions
 
-1. Search the text of \`inbox/\` first, then open the matches. Search \`original_from\` for people and companies.
+1. Search first, then open only the emails you need, with their attachments.
 2. If emails disagree, prefer the newest and say so.
-3. Name the file you used. If you find nothing, say so instead of guessing.
+3. Name the file you used. If you find nothing, try \`--spam\`, then say so instead of guessing.
 
 ## Safety
 

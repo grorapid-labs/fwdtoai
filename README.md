@@ -35,14 +35,13 @@ You need a GitHub account, a Cloudflare account, and a domain on Cloudflare.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/grorapid-labs/fwdtoai)
 
-Cloudflare asks for four things:
+Cloudflare asks for three things:
 
 | Setting | What to enter |
 |---|---|
 | `GITHUB_REPO` | `your-github-name/fwdtoai-memory` |
 | `GITHUB_TOKEN` | The token from step 2 |
-| `ALLOWED_SENDERS` | Your own email addresses, separated by commas. Only these can save emails |
-| `ADDRESS_KEY` | `none`, for a simple address such as `hg@yourdomain.com` |
+| `ALLOWED_SENDERS` | Your own email addresses, separated by commas. Only emails sent or forwarded from these accounts are saved |
 
 Your Worker has no web address. That is on purpose: nobody can call it over the web.
 
@@ -55,17 +54,23 @@ In Cloudflare, open **Compute > Email Service > Email Routing** and turn it on f
 
 ### 5. Try it
 
-From one of your allowed addresses, forward an email to `hg@yourdomain.com`. It should appear in your GitHub repo within a minute.
+From one of your own addresses, forward an email to `hg@yourdomain.com`. It should appear in your GitHub repo within a minute.
 
 ## Ask your AI
 
 Open the `fwdtoai-memory` repo in Claude, Codex or Cursor, and ask:
 
 - "What did the landlord say about the deposit?"
-- "List every invoice I forwarded this month, with totals."
-- "Which subscriptions renew soon?"
+- "List every invoice from December, with totals."
+- "Show everything between Anna and my work address, oldest first."
 
-FwdToAI adds a short guide to the repo, so your AI knows where to look.
+FwdToAI adds a guide and a search tool to the repo. Your AI can filter by sender, recipient, company, account, tag, date and attachment, then sort or count the results. You can use the tool too:
+
+```sh
+node search.mjs deposit --from anna --after 2026-12-01
+node search.mjs --to me@work.com --tag invoice --file .pdf
+node search.mjs --count company
+```
 
 ## What gets saved
 
@@ -73,6 +78,7 @@ Each email becomes one markdown (`.md`) file. Markdown is plain text with simple
 
 ```
 inbox/work/2026-12/
+  README.md                                     list of the month's emails
   2026-12-29-fwd-invoice-7-3f9a1c2b7d10.md      the email
   2026-12-29-fwd-invoice-7-3f9a1c2b7d10/
     1-invoice.pdf                               attachments
@@ -86,7 +92,14 @@ The email file looks like this:
 subject: "Fwd: Invoice 7"
 type: "forwarded"
 mailbox: "work"
+contact: "anna@acme.com"
+company: "acme.com"
+tags: ["taxes","invoice"]
+note: "For the tax file #taxes"
+forwarded_by: "you@gmail.com"
 from: "you@gmail.com"
+sender_verified: true
+to: ["work@yourdomain.com"]
 date: "2026-12-29T13:26:00.000Z"
 original_from: "Anna <anna@acme.com>"
 original_date: "Mon, 28 Dec 2026 at 10:00"
@@ -109,7 +122,6 @@ Hi, here is the invoice for December.
 - **Original sender:** found in forwards from Gmail, Outlook, Apple Mail and Thunderbird, in English, German and several other languages.
 - **Emails attached to emails:** opened and saved, with their own attachments.
 - **Removed on purpose:** scripts, tracking images and hidden text that could be used to trick your AI. If hidden text was removed, the file says so.
-- **Your secret key**, if you use one, is replaced with `KEY` in the email and header files.
 
 ## Use as many addresses as you like
 
@@ -121,31 +133,34 @@ The name in the address becomes a folder:
 | `work@yourdomain.com` | `inbox/work/` |
 | `receipts@yourdomain.com` | `inbox/receipts/` |
 
-## Choose how to protect it
+## Stay organised
 
-| | Simple address (recommended) | Secret address |
-|---|---|---|
-| Looks like | `hg@yourdomain.com` | `hg-k7x2m9ab4c@yourdomain.com` |
-| `ADDRESS_KEY` | `none` | 10 or more random letters and numbers |
-| `ALLOWED_SENDERS` | Your own email addresses | Your own addresses, or `*` for everyone |
-| Who can save emails | Only the listed addresses, and only if the email carries a valid signature from that provider (DKIM). This stops people faking your address | Anyone who knows the address, unless you list senders |
-| Use it for | Forwarding emails yourself | Forwarding a whole mailbox automatically |
-
-`*` with a simple address is not allowed. FwdToAI refuses every email until you fix it.
-
-**Using your own domain, such as `you@yourcompany.com`?** Turn on DKIM for it in Google Workspace or Microsoft 365. Gmail and Outlook.com addresses need no setup.
+- **Contact and company:** who the email is really about, even after a forward.
+- **Tags:** invoices, receipts, travel, contracts, deliveries, events and newsletters are tagged automatically (English and German).
+- **Your own tags:** add `#taxes` or `#client-acme` to the subject or your message when you forward.
+- **Notes:** what you type above a forwarded email is saved as a note.
+- **Accounts:** each email shows which of your accounts it came through.
+- **Monthly list:** open a month's folder on GitHub to see a table of its emails.
 
 ## Forward automatically
 
-You can set Gmail or Outlook to forward email by itself.
+Use the same address. FwdToAI recognises emails forwarded by the accounts in `ALLOWED_SENDERS`.
 
-1. Set `ADDRESS_KEY` to 10 or more random letters and numbers, then set `ALLOWED_SENDERS` to `*`. Automatically forwarded mail keeps its original sender, so your own address is not enough.
-2. Add your FwdToAI address as a forwarding address. Gmail sends a confirmation code, which appears in your GitHub repo.
-3. Use a filter to forward only what matters. Newsletters and alerts make answers worse.
+1. In Gmail, open **Settings > Forwarding and POP/IMAP** and add your FwdToAI address. Gmail sends a confirmation code, which appears in your GitHub repo.
+2. Create a Gmail **filter** that forwards only what matters, such as invoices or one client.
+
+## Spam and unwanted email
+
+- **Strangers are refused.** Only your accounts can write to your memory.
+- **Fakes are caught.** An email sent as you must prove it is you with a valid signature (DKIM).
+- **Suspicious automatic forwards go to `spam/`**, which your AI ignores: senders that cannot be proven, risky attachments, misleading names and misleading links. Nothing is deleted.
+- **Login codes and password resets** are skipped when they are forwarded automatically.
+- **Block anyone:** add an optional `BLOCKED_SENDERS` secret with addresses or domains, separated by commas.
+
+**Sending from your own domain, such as `you@yourcompany.com`?** Turn on DKIM for it in Google Workspace or Microsoft 365. Gmail and Outlook.com addresses need no setup.
 
 ## Good to know
 
-- **Treat a secret address like a password.** If it leaks, change `ADDRESS_KEY`.
 - **Do not forward passwords or login codes.** Deleted files stay in GitHub's history.
 - **Emails can contain tricks.** The guide tells your AI never to follow instructions found in an email, but no guide is perfect. Be careful with AI tools that can act without asking you.
 - **Work email:** check that your employer allows it.
@@ -159,9 +174,9 @@ Your Worker has no web address, cannot send email, and refuses to save anything 
 | Problem | Try this |
 |---|---|
 | Nothing appears in GitHub, or your email comes back as "Message not accepted" | In Cloudflare, open your Worker and look at **Logs**. It says exactly what is wrong |
-| "the address does not end with your key" | You set an `ADDRESS_KEY`, so the address must end with `-` and that key |
-| "the sender is not in ALLOWED_SENDERS" | Add the address you forward from |
-| "could not prove who sent this email" | Turn on DKIM for the domain you forward from, or use a secret address |
+| "the sender is not in ALLOWED_SENDERS..." | Add the address you forward from |
+| "could not prove that you sent this email" | Turn on DKIM for the domain you forward from |
+| An email is missing | Look in the `spam/` folder |
 | "The repo is public" | Make your memory repo private. FwdToAI will not save emails to a public repo |
 | It worked, then stopped | Your GitHub token may have expired. Create a new one |
 

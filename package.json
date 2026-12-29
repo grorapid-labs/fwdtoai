@@ -26,10 +26,7 @@
         "description": "GitHub token that can write to that repo only. [Create one](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&contents=write)"
       },
       "ALLOWED_SENDERS": {
-        "description": "Email addresses you forward from, separated by commas. Only these can save emails. `*` accepts everyone, and only works with an `ADDRESS_KEY` of 8 or more characters."
-      },
-      "ADDRESS_KEY": {
-        "description": "Optional. Type `none` for a simple address such as `hg@yourdomain.com`. Or enter 10 or more random letters and numbers for a secret address such as `hg-k7x2m9ab4c@yourdomain.com`"
+        "description": "Your own email addresses, separated by commas. Only emails you send or forward from these accounts are saved."
       }
     }
   },

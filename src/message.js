@@ -2,6 +2,7 @@
 import PostalMime from "postal-mime";
 import { cleanText, fence, htmlToMarkdown, oneLine, tidy } from "./markdown.js";
 import { findOriginal } from "./original.js";
+import { findContact, findTags, indexRow, spamReasons } from "./organize.js";
 
 const MAX_ATTACHMENTS = 5 * 1024 * 1024; // total per email
 const MAX_FILES = 50;
@@ -12,30 +13,39 @@ const EXTENSIONS = { "message/rfc822": "eml", "text/calendar": "ics", "applicati
 
 export const parseEmail = (raw) => PostalMime.parse(raw, PARSE);
 
-export async function toFiles(mail, { mailbox, key = "", verified = false, now = new Date() }) {
-  // The secret part of your address never goes into the repo.
-  const redact = (s) => (key ? s.replace(new RegExp(`-${key}(?=@|%40|=)`, "gi"), "-KEY") : s);
+export async function toFiles(mail, { mailbox, mine = true, trusted = mine, verified = false, sentOnBy = "", now = new Date() }) {
   const date = safeDate(mail.date, now);
   const subject = oneLine(mail.subject).slice(0, 300);
   const id = await shortHash([mail.messageId, address(mail.from), subject, mail.date, mail.text, mail.html].join("\0"));
-  const folder = `inbox/${mailbox}/${date.slice(0, 7)}`;
   const name = `${date.slice(0, 10)}-${slug(subject) || "no-subject"}-${id}`;
 
   const files = [];
   const saved = [];
   const budget = { bytes: MAX_ATTACHMENTS };
-  const main = await toBody(mail, { depth: 0, name, folder, files, saved, budget, prefix: "" });
+  const main = await toBody(mail, { depth: 0, name, files, saved, budget, prefix: "" });
   const original = main.original;
 
   const header = (k) => mail.headers.filter((h) => h.key === k).map((h) => oneLine(h.value)).join("; ");
-  const autoForwarded = header("x-forwarded-for") || header("x-forwarded-to");
-  const type = main.emails.length && !original ? "forwarded as attachment"
-    : original ? "forwarded" : autoForwarded ? "auto-forwarded" : "direct";
+  const names = saved.map((a) => a.label);
+  const note = mine && original ? findNote(main.markdown, original.line) : "";
+  const { contact, company } = findContact(mine ? original : null, mine ? main.nestedFrom : "", mail.from?.address);
+  const tags = findTags({ subject, note, names, mail, mine });
+  const spam = trusted ? [] : spamReasons({ mail, markdown: main.markdown, names, verified });
+  const month = date.slice(0, 7);
+  const folder = spam.length ? `spam/${month}` : `inbox/${mailbox}/${month}`;
+  const type = !mine ? (sentOnBy ? "auto-forwarded" : "direct")
+    : original ? "forwarded" : main.emails.length ? "forwarded as attachment" : "direct";
 
   const meta = {
     subject,
     type,
     mailbox,
+    contact,
+    company,
+    tags,
+    note,
+    forwarded_by: sentOnBy,
+    spam_reasons: spam,
     from: address(mail.from),
     sender_verified: verified,
     from_name: oneLine(mail.from?.name),
@@ -55,16 +65,17 @@ export async function toFiles(mail, { mailbox, key = "", verified = false, now =
     message_id: oneLine(mail.messageId),
     in_reply_to: oneLine(mail.inReplyTo),
     references: oneLine(mail.references).split(" ").filter(Boolean),
+    thread: oneLine(mail.references).split(" ")[0] || oneLine(mail.inReplyTo) || oneLine(mail.messageId),
     list_id: header("list-id"),
     importance: header("importance") || header("x-priority"),
     authentication: (header("authentication-results") || header("arc-authentication-results")).slice(0, 500),
-    attachments: saved.map((a) => a.label),
+    attachments: names,
     hidden_text_removed: main.hidden,
     headers: `${name}/headers.md`,
   };
   // JSON values are valid YAML, so nothing in an email can break out of this block.
   const front = Object.entries(meta)
-    .filter(([, v]) => (Array.isArray(v) ? v.length : v))
+    .filter(([k, v]) => k === "sender_verified" || (Array.isArray(v) ? v.length : v))
     .map(([k, v]) => `${k}: ${JSON.stringify(typeof v === "string" ? oneLine(v) : v)}`).join("\n");
 
   const attachments = saved.length
@@ -75,8 +86,21 @@ export async function toFiles(mail, { mailbox, key = "", verified = false, now =
 
   const headerText = mail.headers.map((h) => cleanText(`${h.originalKey}: ${h.value}`).replace(/\s*\n\s*/g, " ")).join("\n");
   const headersMd = `# All headers\n\nEvery header of the email, in its original order. The sender can write anything here.\n\n${fence(headerText, "text")}\n`;
-  files.push(text(`${folder}/${name}/headers.md`, redact(headersMd)), text(`${folder}/${name}.md`, redact(md)));
-  return files;
+  files.push(text(`${name}/headers.md`, headersMd), text(`${name}.md`, md));
+  const row = indexRow({ date, contact, subject, name, tags, files: files.length - 2 });
+  return {
+    files: files.map((f) => ({ ...f, path: `${folder}/${f.path}` })),
+    index: spam.length ? null : { path: `${folder}/README.md`, mailbox, month, row, name },
+    spam: spam.length > 0,
+  };
+}
+
+// What you typed above the forwarded email.
+function findNote(markdown, line) {
+  const lines = markdown.split("\n").slice(0, line);
+  while (lines.length && (!lines.at(-1).trim() || /^[\s>_*-]*$|^[\s>*-]*(-{2,}|begin forwarded|anfang der)/i.test(lines.at(-1)))) lines.pop();
+  const signature = lines.findIndex((l) => l.trim() === "--");
+  return oneLine((signature < 0 ? lines : lines.slice(0, signature)).join(" ")).slice(0, 1000);
 }
 
 // Body text plus attachments. Calls itself for emails attached to this one.
@@ -97,7 +121,7 @@ async function toBody(mail, ctx) {
     ctx.budget.bytes -= size;
     const path = `${encodeURI(ctx.name)}/${encodeURIComponent(label)}`;
     ctx.saved.push({ label, path, info });
-    ctx.files.push({ path: `${ctx.folder}/${ctx.name}/${label}`, contents: a.content });
+    ctx.files.push({ path: `${ctx.name}/${label}`, contents: a.content });
     if (a.contentId) cids[a.contentId.replace(/^<|>$/g, "")] = path;
     if (nested && ctx.depth < 3) {
       try {
@@ -107,6 +131,7 @@ async function toBody(mail, ctx) {
           .filter(([, v]) => v?.length).map(([k, v]) => `- **${k}:** ${oneLine([].concat(v).join(", "))}`).join("\n");
         emails.push(`\n\n## Attached email: ${escapeHeading(oneLine(inner.subject).slice(0, 300)) || "(no subject)"}\n\n${lines}\n\n${body.markdown || "(no text)"}${body.emails.join("")}`);
         ctx.hidden ||= body.hidden;
+        ctx.nestedFrom ||= oneLine(inner.from?.address);
       } catch { /* A broken attached email is still saved as a file. */ }
     }
   }
@@ -114,7 +139,7 @@ async function toBody(mail, ctx) {
   let { markdown, hidden } = mail.html ? htmlToMarkdown(mail.html.slice(0, MAX_HTML), cids) : { markdown: "", hidden: false };
   if (!markdown) markdown = plainToMarkdown(mail.text ?? "");
   if (markdown.length > MAX_BODY) markdown = `${markdown.slice(0, MAX_BODY)}\n\n(cut: the email is longer than this)`;
-  return { markdown: keepBreaks(markdown), emails, hidden: hidden || Boolean(ctx.hidden), original: findOriginal(markdown) };
+  return { markdown: keepBreaks(markdown), emails, hidden: hidden || Boolean(ctx.hidden), nestedFrom: ctx.nestedFrom, original: findOriginal(markdown) };
 }
 
 // Two spaces at the end of a line keep its line break when markdown is displayed.

@@ -1,4 +1,3 @@
 GITHUB_REPO="your-github-name/fwdtoai-memory"
 GITHUB_TOKEN="github_pat_..."
 ALLOWED_SENDERS="you@gmail.com,you@work.com"
-ADDRESS_KEY="none"

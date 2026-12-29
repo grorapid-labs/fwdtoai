@@ -25,7 +25,7 @@ export function findOriginal(markdown) {
       else break;
     }
     // Needs a sender plus two more fields, so ordinary text such as "From: Berlin" is ignored.
-    if (Object.keys(found).length >= 3 && found.from && (found.subject !== undefined || found.date !== undefined)) return found;
+    if (Object.keys(found).length >= 3 && found.from && (found.subject !== undefined || found.date !== undefined)) return { ...found, line: i };
   }
   return null;
 }

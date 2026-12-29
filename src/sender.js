@@ -2,7 +2,10 @@
 // Checks the digital signature (DKIM) that Gmail, Outlook and others add.
 import { dkimVerify } from "mailauth/lib/dkim/verify.js";
 
-export async function isGenuine(raw, from) {
+export async function isGenuine(raw, mail) {
+  const from = mail.from?.address ?? "";
+  // Two From lines are a known trick to fake a sender.
+  if (!from || mail.headers.filter((h) => h.key === "from").length !== 1) return false;
   const domain = from.split("@")[1]?.toLowerCase();
   const { fromFields, headerFrom, fromSyntax, results } = await dkimVerify(Buffer.from(raw), {
     strict: true, minBitLength: 1024, maxSignatures: 5, resolver: dnsLookup,

@@ -1,13 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { settingsProblem, isAllowed, mailboxFrom } from "../src/index.js";
+import worker, { settingsProblem } from "../src/index.js";
 import { htmlToMarkdown } from "../src/markdown.js";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { dkimSign } from "mailauth/lib/dkim/sign.js";
+import { forwardedBy } from "../src/organize.js";
 import { findOriginal } from "../src/original.js";
 
-const env = { GITHUB_REPO: "me/data", GITHUB_TOKEN: "github_pat_x", ADDRESS_KEY: "k7x2m9ab", ALLOWED_SENDERS: "Me@gmail.com, me@work.com" };
-const TO = "work-k7x2m9ab@in.test";
+const env = { GITHUB_REPO: "me/data", GITHUB_TOKEN: "github_pat_x", ALLOWED_SENDERS: "Me@gmail.com, me@work.com" };
+const TO = "work@in.test";
 const b64 = (s) => Buffer.from(s).toString("base64").replace(/(.{76})/g, "$1\r\n");
 const HEAD = { From: "Me <me@gmail.com>", To: `<${TO}>`, Subject: "Fwd: Invoice / Acme", Date: "Tue, 29 Dec 2026 13:26:00 +0000", "Message-ID": "<a@b>" };
 const eml = ({ headers = {}, extra = [], body = "Hello", type = "text/plain; charset=utf-8", parts = [] } = {}) => [
@@ -19,26 +24,40 @@ const eml = ({ headers = {}, extra = [], body = "Hello", type = "text/plain; cha
 const file = (name, content = "x", mime = "application/pdf", more = []) =>
   [`Content-Type: ${mime}`, `Content-Disposition: attachment; filename="${name}"`, "Content-Transfer-Encoding: base64", ...more, "", b64(content)];
 
-async function run(text, { guide = { id: "g" }, conflicts = 0, status = 200, vars = env, to = TO, isPrivate = true, rawSize = 1, dns = {} } = {}) {
+// Real signatures, made with test keys. Every domain except gmail.com uses the second key.
+const pair = () => crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "der" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+const gmail = pair(), other = pair();
+const record = (k) => { const s = `v=DKIM1; k=rsa; p=${k.publicKey.toString("base64")}`; return `"${s.slice(0, 200)}" "${s.slice(200)}"`; };
+const DNS = (name) => (name === "s1._domainkey.gmail.com" ? record(gmail) : /^s1\._domainkey\./.test(name) ? record(other) : null);
+const sign = async (text, { domain = "gmail.com", key = domain === "gmail.com" ? gmail : other, ...more } = {}) => {
+  const { signatures } = await dkimSign(Buffer.from(text), { canonicalization: "relaxed/relaxed", signatureData: [{ signingDomain: domain, selector: "s1", privateKey: key.privateKey, ...more }] });
+  return signatures + text;
+};
+const AUTO = (as, more) => ({ as, from: "me+caf_=work=in.test@gmail.com", ...more }); // Gmail forwarding by itself
+
+async function run(text, { guide = { id: "g" }, conflicts = 0, status = 200, vars = env, to = TO, isPrivate = true, rawSize = 1, as = "gmail.com", dns = DNS, list = null, tool = { id: "t" }, from = "me@gmail.com" } = {}) {
+  if (as) text = await sign(text, { domain: as });
   const commits = [], logs = []; let rejected, calls = 0;
   console.warn = (l) => logs.push(l);
   globalThis.fetch = async (url, o) => {
     if (String(url).startsWith("https://cloudflare-dns.com/dns-query?")) {
-      const data = dns[new URL(url).searchParams.get("name")];
+      const data = dns(new URL(url).searchParams.get("name"));
       return Response.json(data ? { Status: 0, Answer: [{ type: 16, data }] } : { Status: 3 });
     }
     calls++; assert.equal(url, "https://api.github.com/graphql"); assert.equal(o.redirect, "manual");
     if (status !== 200) return new Response("bad", { status });
     const { query, variables } = JSON.parse(o.body);
-    if (query.startsWith("query")) return Response.json({ data: { repository: { isPrivate, defaultBranchRef: { name: "main", target: { oid: "1" } }, guide } } });
+    if (query.startsWith("query")) return Response.json({ data: { repository: { isPrivate, defaultBranchRef: { name: "main", target: { oid: "1" } }, guide, tool, index: list } } });
     if (conflicts-- > 0) return Response.json({ errors: [{ message: "Expected branch to point to" }] });
     commits.push(variables.input); return Response.json({ data: {} });
   };
-  await worker.email({ to, rawSize, raw: new Response(text).body, setReject: (r) => (rejected = r) }, vars);
-  const files = (commits[0]?.fileChanges.additions ?? []).map((f) => ({ path: f.path, buf: Buffer.from(f.contents, "base64") }));
+  await worker.email({ to, from, rawSize, raw: new Response(text).body, setReject: (r) => (rejected = r) }, vars);
+  const all = (commits[0]?.fileChanges.additions ?? []).map((f) => ({ path: f.path, buf: Buffer.from(f.contents, "base64") }));
+  const files = all.filter((f) => !f.path.endsWith("/README.md"));
+  const month = all.find((f) => f.path.endsWith("/README.md"))?.buf.toString();
   const md = files.at(-1)?.buf.toString() ?? "";
   const meta = Object.fromEntries((md.split("\n---\n")[0].match(/^\w+: .*$/gm) ?? []).map((l) => [l.split(":")[0], JSON.parse(l.slice(l.indexOf(":") + 1))]));
-  return { commits, rejected, calls, log: logs.join("\n"), files, paths: files.map((f) => f.path), md, meta, headers: files.find((f) => f.path.endsWith("headers.md"))?.buf.toString() };
+  return { commits, rejected, calls, month, log: logs.join("\n"), files, paths: files.map((f) => f.path), md, meta, headers: files.find((f) => f.path.endsWith("headers.md"))?.buf.toString() };
 }
 
 // ---------- Everyday use
@@ -78,9 +97,14 @@ test("finds the original sender in HTML forwards", async () => {
   }
 });
 test("ordinary text is not mistaken for a forward", () => assert.equal(findOriginal("Trip plan\nFrom: Berlin\nTo: Delhi\nBring passports"), null));
-test("auto-forwarded mail keeps its real sender", async () => {
-  const { meta } = await run(eml({ headers: { From: "shop@x.com", "X-Forwarded-For": "me@gmail.com x@in.test" } }), { vars: { ...env, ALLOWED_SENDERS: "*" } });
-  assert.equal(meta.type, "auto-forwarded"); assert.equal(meta.from, "shop@x.com");
+test("one address takes manual and automatic forwards", async () => {
+  const mine = await run(eml());
+  const auto = await run(eml({ headers: { From: "Shop <news@x.com>" } }), AUTO("x.com"));
+  assert.match(mine.paths.at(-1), /^inbox\/work\//); assert.match(auto.paths.at(-1), /^inbox\/work\//);
+  assert.deepEqual([mine.meta.type, auto.meta.type], ["direct", "auto-forwarded"]);
+  assert.equal(auto.meta.from, "news@x.com"); assert.equal(auto.meta.contact, "news@x.com"); assert.equal(auto.meta.forwarded_by, "me@gmail.com"); assert.equal(auto.meta.sender_verified, true);
+  const code = await run(eml({ headers: { From: "forwarding-noreply@google.com", Subject: "Gmail Forwarding Confirmation" } }), { as: "google.com", from: "forwarding-noreply@google.com" });
+  assert.match(code.paths.at(-1), /^inbox\//);
 });
 test("an email attached to an email is read, with its own attachments", async () => {
   const inner = eml({ headers: { From: "Anna <anna@acme.com>", Subject: "Contract" }, body: "Signed copy inside", parts: [file("contract.pdf", "PDF2")] });
@@ -105,8 +129,9 @@ test("HTML becomes readable markdown", () => {
   assert.equal(md("<p>a</div></p>b"), "a\n\nb");
 });
 test("first email adds the agent guide once", async () => {
-  assert.deepEqual((await run(eml(), { guide: null })).paths.slice(0, 2), ["AGENTS.md", "CLAUDE.md"]);
-  assert.ok(!(await run(eml())).paths.includes("AGENTS.md"));
+  assert.deepEqual((await run(eml(), { guide: null, tool: null })).paths.slice(0, 3), ["search.mjs", "AGENTS.md", "CLAUDE.md"]);
+  assert.equal((await run(eml(), { tool: null })).paths[0], "search.mjs");
+  assert.ok((await run(eml())).paths.every((p) => p.startsWith("inbox/")));
 });
 test("retries when two emails arrive together, and fails loudly when GitHub refuses", async () => {
   assert.equal((await run(eml(), { conflicts: 2 })).commits.length, 1);
@@ -116,36 +141,69 @@ test("retries when two emails arrive together, and fails loudly when GitHub refu
   }
 });
 
-// Real signatures, made with test keys.
-const pair = () => crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "der" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
-const gmail = pair(), evil = pair();
-const record = (k) => { const s = `v=DKIM1; k=rsa; p=${k.publicKey.toString("base64")}`; return `"${s.slice(0, 200)}" "${s.slice(200)}"`; };
-const dns = { "s1._domainkey.gmail.com": record(gmail), "s1._domainkey.evil.com": record(evil) };
-const sign = async (text, { domain = "gmail.com", key = gmail, ...more } = {}) => {
-  const { signatures } = await dkimSign(Buffer.from(text), { canonicalization: "relaxed/relaxed", signatureData: [{ signingDomain: domain, selector: "s1", privateKey: key.privateKey, ...more }] });
-  return signatures + text;
-};
-const noKey = { ...env, ADDRESS_KEY: undefined };
-const HG = { to: "hg@in.test", vars: noKey, dns };
-
-test("simple address without a key: hg@domain", async () => {
-  const r = await run(await sign(eml({ body: "Hi", parts: [file("a.pdf")] })), HG);
-  assert.equal(r.rejected, undefined, r.log); assert.match(r.paths.at(-1), /^inbox\/hg\//); assert.equal(r.meta.sender_verified, true);
-  assert.equal((await run(await sign(eml()), { ...HG, vars: { ...env, ADDRESS_KEY: "none" } })).commits.length, 1);
-  assert.equal((await run(await sign(eml()), { ...HG, to: "hg-ab@in.test", vars: { ...env, ADDRESS_KEY: "ab" } })).commits.length, 1);
-  assert.equal(mailboxFrom("hr-k7x2m9ab@in.test", "k7x2m9ab"), "hr");
+test("organised by contact, company, account, note, tags and thread", async () => {
+  const body = "For the tax file #tax\r\n\r\n---------- Forwarded message ---------\r\nFrom: Anna <anna@acme.com>\r\nDate: Mon, 28 Dec 2026\r\nSubject: Rechnung 7\r\nTo: me@gmail.com\r\n\r\nHello";
+  const { meta, month } = await run(eml({ headers: { Subject: "Fwd: Rechnung 7 #Client-Acme #4471", References: "<root@x> <b@x>" }, body, parts: [file("Contract.pdf")] }), { to: "hg@in.test" });
+  assert.equal(meta.contact, "anna@acme.com"); assert.equal(meta.company, "acme.com"); assert.equal(meta.forwarded_by, "me@gmail.com");
+  assert.equal(meta.note, "For the tax file #tax"); assert.equal(meta.thread, "<root@x>");
+  assert.deepEqual(meta.tags, ["client-acme", "tax", "invoice", "contract"]);
+  assert.match(month, /^# hg, 2026-12\n/); assert.match(month, /\| 2026-12-29 13:26 \| anna@acme\.com \| \[Fwd: Rechnung 7 #Client-Acme #4471\]\(2026-12-29-.+\.md\) \| client-acme, tax, invoice, contract \| 1 \|/);
+});
+test("the account that forwarded is found for Gmail, Microsoft and header styles", () => {
+  const own = ["me@gmail.com", "me@work.com"], mail = (headers = []) => ({ headers, from: { address: "shop@x.com" } });
+  assert.equal(forwardedBy("me+caf_=hg=in.test@gmail.com", mail(), own), "me@gmail.com");
+  assert.equal(forwardedBy("me+SRS=abc=XY=x.com=shop@work.com", mail(), own), "me@work.com");
+  assert.equal(forwardedBy("bounce@x.com", mail([{ key: "x-forwarded-for", value: "me@work.com hg@in.test" }]), own), "me@work.com");
+  assert.equal(forwardedBy("notme@gmail.com", mail(), own), ""); assert.equal(forwardedBy("", mail(), own), "");
+});
+test("the monthly list grows, sorts and never lists an email twice", async () => {
+  const one = await run(eml()), later = eml({ headers: { Date: "Wed, 30 Dec 2026 09:00:00 +0000", Subject: "Later", "Message-ID": "<c@d>" } });
+  const two = await run(later, { list: { text: one.month } }), again = await run(later, { list: { text: two.month } });
+  const rows = two.month.split("\n").filter((l) => l.startsWith("| 2026")); assert.equal(rows.length, 2); assert.match(rows[0], /Later/); assert.equal(again.month, two.month);
+  assert.equal((await run(eml(), { list: { text: "x", isTruncated: true } })).month, undefined);
+});
+test("newsletters are tagged, blocked senders refused, login codes skipped", async () => {
+  assert.deepEqual((await run(eml({ headers: { From: "n@x.com", Subject: "Weekly news #fake", "List-Unsubscribe": "<https://x>" } }), AUTO("x.com"))).meta.tags, ["newsletter"]);
+  for (const BLOCKED_SENDERS of ["bad.com", "@bad.com", "a@mail.bad.com, z@z.z"]) assert.ok((await run(eml({ headers: { From: "a@mail.bad.com" } }), AUTO("mail.bad.com", { vars: { ...env, BLOCKED_SENDERS } }))).rejected);
+  assert.equal((await run(eml({ headers: { From: "a@notbad.com" } }), AUTO("notbad.com", { vars: { ...env, BLOCKED_SENDERS: "bad.com" } }))).commits.length, 1);
+  for (const Subject of ["Your verification code is 123456", "Reset your password", "Ihr Einmalcode"]) { const r = await run(eml({ headers: { From: "a@x.com", Subject } }), AUTO("x.com")); assert.equal(r.commits.length, 0); assert.equal(r.rejected, undefined); }
+  assert.equal((await run(eml({ headers: { From: "a@x.com", Subject: "Booking confirmation code ABC" } }), AUTO("x.com"))).commits.length, 1);
+  assert.equal((await run(eml({ headers: { Subject: "Your login code" } }))).commits.length, 1); // you chose to forward it
 });
 
 // ---------- Attacks
-test("attack: strangers, wrong keys and faked From lines are rejected", async () => {
-  const bad = [
-    [eml({ headers: { From: "evil@x.com" } })], [eml({ headers: { From: '"me@gmail.com" <evil@x.com>' } })],
-    [eml({ headers: { From: "Group: me@gmail.com;" } })], [eml({ headers: { From: null } })], [eml({ headers: { From: "" } })],
-    [eml({ extra: ["From: evil@x.com"] })], [eml({ headers: { From: "me@gmail.com.evil.com" } })],
-    [eml(), "work@in.test"], [eml(), "work-wrong@in.test"], [eml(), "-k7x2m9ab@in.test"], [eml(), "../-k7x2m9ab@in.test"],
+test("attack: suspicious automatic forwards go to the spam folder", async () => {
+  const x = (more) => eml({ headers: { From: "x@evil.com" }, ...more });
+  const cases = [
+    [x(), null, true], // sender not proven
+    [eml({ headers: { From: "service@paypal.com" } }), null, true],
+    [x({ parts: [file("invoice.pdf.exe")] }), "evil.com", true],
+    [eml({ headers: { From: '"help@paypal.com" <x@evil.com>' } }), "evil.com", true],
+    [x({ type: "text/html", body: '<a href="https://evil.com/x">www.mybank.com/login</a>' }), "evil.com", true],
+    [eml({ headers: { From: "shop@small.com" }, type: "text/html", body: '<a href="https://www.small.com/x">small.com</a>', parts: [file("a.pdf")] }), "small.com", false],
   ];
-  for (const [mail, to = TO] of bad) { const r = await run(mail, { to }); assert.ok(r.rejected, mail.slice(0, 60)); assert.equal(r.commits.length, 0); }
-  assert.ok(!isAllowed("", "")); assert.ok(!isAllowed("me@gmail.com", undefined));
+  for (const [mail, as, spam] of cases) {
+    const r = await run(mail, AUTO(as)); assert.equal(r.commits.length, 1);
+    assert.equal(r.paths.every((p) => p.startsWith("spam/2026-12/")), spam, mail.slice(0, 80)); assert.equal(r.month === undefined, spam); assert.equal(Boolean(r.meta.spam_reasons), spam);
+  }
+  assert.match((await run(eml({ parts: [file("setup.exe")] }))).paths.at(-1), /^inbox/); // you sent it yourself
+});
+test("attack: a subject cannot break the monthly list", async () => {
+  const { month } = await run(eml({ headers: { Subject: "a | b](https://evil.com) <img src=x> | 2026-01-01 `x`" } }));
+  const row = month.split("\n").find((l) => l.startsWith("| 2026-12")); assert.equal(row.match(/(?<!\\)\|/g).length, 6); assert.ok(!/[^\\]\]\(https:\/\/evil/.test(row)); assert.ok(!/[^\\]<img/.test(row));
+});
+test("attack: strangers are refused", async () => {
+  const cases = [
+    [eml({ headers: { From: "x@evil.com" } }), { as: "evil.com", from: "x@evil.com" }],
+    [eml({ headers: { From: "x@evil.com" } }), { as: "evil.com", from: "notme@gmail.com" }],
+    [eml({ headers: { From: "x@evil.com" } }), { as: "evil.com", from: "me@gmail.com.evil.com" }],
+    [eml({ headers: { From: "x@evil.com", "X-Forwarded-For": "him@gmail.com" } }), { as: "evil.com", from: "x@evil.com" }],
+    [eml({ headers: { From: "forwarding-noreply@google.com" } }), { as: null, from: "x@evil.com" }],
+    [eml({ headers: { From: "forwarding-noreply@google.com" } }), { as: "evil.com", from: "x@evil.com" }],
+    [eml({ headers: { From: "Group: me@gmail.com;" } }), { from: "x@evil.com" }], [eml({ headers: { From: "" } }), { from: "x@evil.com" }],
+    [eml(), { to: "@in.test" }], [eml(), { to: "...@in.test" }],
+  ];
+  for (const [mail, opts] of cases) { const r = await run(mail, opts); assert.equal(r.commits.length, 0, mail.slice(0, 60)); assert.equal(r.rejected, "Message not accepted"); }
 });
 test("attack: file names cannot escape the folder or pose as agent instructions", async () => {
   const names = ["../../AGENTS.md", "CLAUDE.md", ".cursorrules", "..\\..\\x.exe", ".git/config", "a/../../b", "...", "=?utf-8?B?" + Buffer.from("../ä\u202Efdp.exe").toString("base64") + "?="];
@@ -171,10 +229,6 @@ test("Hindi, Arabic and emoji text survives cleaning", () => {
   const s = "क्\u200dष नमस्ते می\u200cخواهم 👨\u200d👩\u200d👧";
   assert.equal(htmlToMarkdown(`<p>${s}</p>`).markdown, s);
 });
-test("attack: your secret address is not written to the repo", async () => {
-  const r = await run(eml({ extra: [`Delivered-To: ${TO}`, `Return-Path: <b+work-k7x2m9ab=in.test@x.com>`], body: `Sent to ${TO.toUpperCase()}` }));
-  for (const f of r.files) assert.ok(!f.buf.toString().toLowerCase().includes("k7x2m9ab"), f.path);
-});
 test("attack: a copied Message-ID cannot overwrite another email", async () => {
   const a = await run(eml({ body: "real" })), b = await run(eml({ body: "fake" })), again = await run(eml({ body: "real" }));
   assert.notEqual(a.paths.at(-1), b.paths.at(-1)); assert.equal(a.paths.at(-1), again.paths.at(-1));
@@ -197,6 +251,9 @@ test("attack: hostile HTML and text finish quickly", async () => {
     "<li>".repeat(n), "<ul><li>x".repeat(20_000), " \n".repeat(n), "&nbsp;".repeat(n), "<blockquote>".repeat(5000) + "x\n".repeat(5000), `<tr>${"<td>x".repeat(n)}`, `<table>${"<tr><td>a<td>b".repeat(30_000)}</table>`,
     `<p style="${"opacity : ".repeat(n)}">x</p>`, "<!--".repeat(n), "x".repeat(2_900_000)];
   for (const c of cases) { const t = Date.now(); htmlToMarkdown(c); assert.ok(Date.now() - t < 1500, `${c.slice(0, 20)} took ${Date.now() - t} ms`); }
+  for (const value of ["a".repeat(n * 4), "a@".repeat(n), "+".repeat(n * 4), "a@a.".repeat(n)]) {
+    const t = Date.now(); forwardedBy(value, { headers: Array(500).fill({ key: "x-forwarded-for", value }), from: { address: value, name: value } }, ["me@gmail.com"]); assert.ok(Date.now() - t < 500, `header took ${Date.now() - t} ms`);
+  }
   for (const c of ["From: x\n".repeat(n), "<a ".repeat(n), " ".repeat(n * 10) + "x", "\n ".repeat(n), ">".repeat(n * 5)]) {
     const t = Date.now(); await run(eml({ body: c })); assert.ok(Date.now() - t < 1500, `text ${JSON.stringify(c.slice(0, 10))} took ${Date.now() - t} ms`);
   }
@@ -209,13 +266,13 @@ test("empty, broken and odd emails never crash", async () => {
 });
 test("attack: unsafe settings stop everything, before GitHub is contacted", async () => {
   const unsafe = [
-    { ADDRESS_KEY: "", ALLOWED_SENDERS: "*" }, { ADDRESS_KEY: "none", ALLOWED_SENDERS: "*" }, { ADDRESS_KEY: ".*" }, { ALLOWED_SENDERS: "@gmail.com" }, { ALLOWED_SENDERS: "*@gmail.com" }, { ALLOWED_SENDERS: "gmail.com" }, { ADDRESS_KEY: "ab", ALLOWED_SENDERS: "*" }, { ADDRESS_KEY: "abcdefg", ALLOWED_SENDERS: "me@gmail.com, *" },
-    { ALLOWED_SENDERS: "" }, { ALLOWED_SENDERS: undefined }, { GITHUB_TOKEN: "ghp_allrepos" }, { GITHUB_TOKEN: "" }, { GITHUB_REPO: "me" }, { GITHUB_REPO: "me/data/../x" }, { GITHUB_REPO: "https://evil.com/x" },
+    { ALLOWED_SENDERS: "*" }, { ALLOWED_SENDERS: "me@gmail.com, *" }, { ALLOWED_SENDERS: "" }, { ALLOWED_SENDERS: " , " }, { ALLOWED_SENDERS: undefined },
+    { ALLOWED_SENDERS: "@gmail.com" }, { ALLOWED_SENDERS: "*@gmail.com" }, { ALLOWED_SENDERS: "gmail.com" }, { GITHUB_TOKEN: "ghp_allrepos" }, { GITHUB_TOKEN: "" }, { GITHUB_REPO: "me" }, { GITHUB_REPO: "me/data/../x" }, { GITHUB_REPO: "https://evil.com/x" },
   ];
   for (const change of unsafe) {
     const vars = { ...env, ...change };
     assert.ok(settingsProblem(vars), JSON.stringify(change));
-    const r = await run(eml(), { vars, to: `work-${vars.ADDRESS_KEY}@in.test` });
+    const r = await run(eml(), { vars });
     assert.equal(r.calls, 0); assert.ok(r.rejected);
   }
   assert.equal(settingsProblem(env), "");
@@ -227,35 +284,56 @@ test("attack: emails are never saved to a public repo", async () => {
   }
 });
 test("attack: refusals look identical and logs hold no secrets", async () => {
-  const all = [await run(eml(), { to: "work-wrong@in.test" }), await run(eml({ headers: { From: "evil@x.com" } })), await run(eml(), { isPrivate: false }), await run(eml(), { status: 401 }), await run(eml(), { rawSize: 2e7 }), await run(eml(), { vars: {} })];
+  const all = [await run(eml(), { as: null }), await run(eml({ headers: { From: "evil@x.com" } }), { as: "x.com", from: "evil@x.com" }), await run(eml(), { isPrivate: false }), await run(eml(), { status: 401 }), await run(eml(), { rawSize: 2e7 }), await run(eml(), { vars: {} })];
   assert.deepEqual([...new Set(all.map((r) => r.rejected))], ["Message not accepted"]);
-  for (const r of all) assert.ok(!/k7x2m9ab|github_pat_|evil@x|me@gmail/i.test(r.log), r.log);
+  for (const r of all) assert.ok(!/github_pat_x|evil@x|me@gmail/i.test(r.log), r.log);
 });
 test("attack: email text never reaches the commit message", async () => {
   const r = await run(eml({ headers: { Subject: "Fixes grorapid-labs/fwdtoai#1 @everyone" } }));
   assert.deepEqual(r.commits[0].message, { headline: "Save email to work" });
 });
 test("attack: there is nothing to call over the web", () => assert.deepEqual(Object.keys(worker), ["email"]));
-test("attack: without a key, a faked sender is refused", async () => {
+test("attack: nobody can pretend to be you", async () => {
   const good = await sign(eml({ body: "Pay Anna" }));
   assert.match(await sign(eml(), { maxBodyLength: 3 }), /[;\s]l=3;/);
   const fakes = {
     unsigned: eml(),
-    "signed by another domain": await sign(eml(), { domain: "evil.com", key: evil }),
-    "claims gmail.com with a wrong key": await sign(eml(), { key: evil }),
+    "signed by another domain": await sign(eml(), { domain: "evil.com" }),
+    "claims gmail.com with a wrong key": await sign(eml(), { key: other }),
     "body changed after signing": good.replace("Pay Anna", "Pay Evil"),
     "subject changed after signing": good.replace("Invoice / Acme", "Invoice / Evil"),
     "sender changed after signing": good.replace("me@gmail.com", "me@work.com"),
     "second From line": `From: me@gmail.com\r\n${good.replace("Me <me@gmail.com>", "x@evil.com")}`,
     "text added after a length-limited signature": (await sign(eml(), { maxBodyLength: 3 })) + "\r\nextra",
     "signature says gmail, sender is a stranger": await sign(eml({ headers: { From: "stranger@gmail.com" } })),
-    "display name trick": await sign(eml({ headers: { From: '"me@gmail.com" <x@evil.com>' } }), { domain: "evil.com", key: evil }),
+    "display name trick": await sign(eml({ headers: { From: '"me@gmail.com" <x@evil.com>' } }), { domain: "evil.com" }),
     "fake result header": `Authentication-Results: mx.cloudflare.net; dkim=pass; dmarc=pass\r\n${eml()}`,
   };
   for (const [name, mail] of Object.entries(fakes)) {
-    const r = await run(mail, HG);
+    const r = await run(mail, { as: null, from: "x@evil.com" });
     assert.equal(r.commits.length, 0, name); assert.equal(r.rejected, "Message not accepted", name);
   }
-  assert.equal((await run(good, { ...HG, dns: {} })).commits.length, 0, "no DNS record");
-  assert.equal((await run(good, HG)).commits.length, 1);
+  assert.equal((await run(good, { as: null, dns: () => null })).commits.length, 0, "no DNS record");
+  assert.equal((await run(good, { as: null })).commits.length, 1);
+});
+
+// ---------- Search tool, used by AI agents
+test("agents can filter, sort, count and search", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mem-"));
+  const save = (r) => { for (const f of r.files) { fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true }); fs.writeFileSync(path.join(dir, f.path), f.buf); } };
+  const fwd = "---------- Forwarded message ---------\r\nFrom: Anna <anna@acme.com>\r\nDate: Mon, 28 Dec 2026\r\nSubject: Invoice 7\r\nTo: team@acme.com\r\nCc: boss@acme.com\r\n\r\nThe deposit is 400";
+  save(await run(eml({ body: fwd, parts: [file("i.pdf")] }), { tool: null }));
+  save(await run(eml({ headers: { From: "news@x.com", To: "me@gmail.com", Subject: "Hello", Date: "Wed, 30 Dec 2026 09:00:00 +0000", "List-Id": "x", References: "<t1@x>" } }), AUTO("x.com", { to: "hg@in.test" })));
+  save(await run(eml({ headers: { From: "x@evil.com", Subject: "Win" } }), AUTO(null)));
+  const tool = path.join(dir, "search.mjs");
+  const find = (...args) => JSON.parse(execFileSync(process.execPath, [tool, ...args, "--json"], { encoding: "utf8" }));
+  const subjects = (...args) => find(...args).emails.map((m) => m.subject);
+  const [A, B] = ["Fwd: Invoice / Acme", "Hello"];
+  assert.deepEqual(subjects(), [B, A]); assert.deepEqual(subjects("--asc"), [A, B]); assert.deepEqual(subjects("--sort", "subject"), [A, B]);
+  for (const args of [["deposit", "400"], ["--from", "Anna"], ["--to", "boss@acme.com"], ["--to", "TEAM@"], ["--with", "acme.com"], ["--company", "acme.com"], ["--tag", "invoice"], ["--type", "forwarded"], ["--file", ".pdf"], ["--before", "2026-12-30"], ["--mailbox", "work"]]) assert.deepEqual(subjects(...args), [A], args.join(" "));
+  for (const args of [["--from", "news@"], ["--tag", "newsletter"], ["--type", "auto-forwarded"], ["--after", "2026-12-30"], ["--mailbox", "hg"], ["--thread", "<t1@x>"]]) assert.deepEqual(subjects(...args), [B], args.join(" "));
+  assert.deepEqual(subjects("--account", "me@gmail.com"), [B, A]); assert.deepEqual(subjects("--spam", "--unproven"), ["Win"]); assert.deepEqual(subjects("nothing-here"), []);
+  assert.deepEqual(find("--count", "company"), { "x.com": 1, "acme.com": 1 }); assert.equal(find("--limit", "1").found, 2);
+  assert.throws(() => execFileSync(process.execPath, [tool, "--nope"], { stdio: "pipe" }));
+  assert.match(execFileSync(process.execPath, [tool], { encoding: "utf8" }), /2 found/);
 });
