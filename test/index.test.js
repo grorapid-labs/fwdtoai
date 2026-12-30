@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { blobId, settingsProblem } from "../src/index.js";
+import { parseEmail, toFiles } from "../src/message.js";
 import { htmlToMarkdown } from "../src/markdown.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -263,6 +264,37 @@ test("attack: the preview page cannot run, load or redirect anything", async () 
   assert.match(r.page, /Content-Security-Policy" content="default-src 'none'/); assert.ok(!/evil\(\)|t\.co/.test(r.page)); assert.match(r.page, /<title>Fwd: Invoice \/ Acme<\/title>/);
   assert.match((await run(eml({ headers: { Subject: "</title><script>x()</script>" }, body: "a <b> & c" }))).page, /<title>&lt;\/title&gt;&lt;script&gt;.*<pre[^>]*>a &lt;b&gt; &amp; c/s);
 });
+test("attack: files that can run are saved as text, and no attachment can pose as an agent or CI file", async () => {
+  const names = ["../../.github/workflows/pwn.yml", "CLAUDE.md", "AGENTS.md", ".cursorrules", "invoice\u202Efdp.exe", "run.EXE", "page.html", "pic.svg", "macro.docm", "a/b\\c.sh", "search.mjs", "report.pdf.exe", "ok.pdf"];
+  const parts = names.map((n) => "--B\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=UTF-8''" + encodeURIComponent(n) + "\r\nContent-Transfer-Encoding: base64\r\n\r\neA==\r\n").join("");
+  const raw = new TextEncoder().encode("From: m@evil.test\r\nSubject: files\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nhi\r\n" + parts + "--B--\r\n").buffer;
+  const { files } = await toFiles(await parseEmail(raw), { raw, mailbox: "me", mine: false, outside: true });
+  const saved = files.map((f) => f.path.split("/").at(-1)).filter((n) => /^\d+-/.test(n));
+  assert.ok(files.every((f) => /^(inbox\/[^/]+|spam)\/\d{4}-\d{2}\/[^/]+(\/[^/]+)?$/.test(f.path)));
+  assert.deepEqual(saved.filter((n) => /\.(exe|html|svg|docm|sh|mjs)$/i.test(n)), []);
+  assert.deepEqual(saved.filter((n) => /^(CLAUDE\.md|AGENTS\.md|\.cursorrules|search\.mjs)$/i.test(n)), []);
+  for (const n of ["5-invoicefdp.exe.txt", "6-run.EXE.txt", "7-page.html.txt", "12-report.pdf.exe.txt", "13-ok.pdf"]) assert.ok(saved.includes(n), n);
+  // Every change is written down, in the email file and in email.json.
+  const md = Buffer.from(files.at(-1).contents, "base64").toString();
+  const json = JSON.parse(Buffer.from(files.find((f) => f.path.endsWith("email.json")).contents, "base64").toString());
+  assert.match(md, /## Changed when saved/); assert.match(md, /attachment run\\?\.EXE was saved as 6-run\\?\.EXE\\?\.txt/);
+  assert.ok(json.changes.some((c) => c.includes("report.pdf.exe was saved as 12-report.pdf.exe.txt")));
+  assert.match(json.original_sha256, /^[0-9a-f]{64}$/);
+  assert.ok(!json.changes.some((c) => c.includes("ok.pdf")));
+});
+
+test("attack: the preview cannot load anything from the internet through CSS", () => {
+  const page = safeHtml('<style>body{background:url(http://evil.test/a.png)} @font-face{src:URL ( "http://evil.test/f" )}</style><p style="background:url(http://evil.test/b.png)">x</p>');
+  assert.doesNotMatch(page, /url\s*\(/i);
+});
+
+test("attack: extremely nested HTML is cut off quickly", async () => {
+  const started = performance.now();
+  const page = safeHtml("<div>".repeat(200000) + "late");
+  assert.ok(performance.now() - started < 1500);
+  assert.match(page, /cut: the HTML of this email is broken/);
+});
+
 test("a product name that looks like a web address is not a fake link", async () => {
   const spam = async (text) => (await run(eml({ headers: { From: "Jobs <jobs@jobs.com>" }, type: "text/html; charset=utf-8", body: `<p><a href="https://www.linkedin.com/jobs/1">${text}</a></p>` }), AUTO("jobs.com"))).paths.at(-1).startsWith("spam/");
   for (const text of ["Make.com Automation Specialist", "Monday.com is hiring", "<b>Make.com</b> expert", "See www.linkedin.com", "linkedin.com/jobs"]) assert.equal(await spam(text), false, text);

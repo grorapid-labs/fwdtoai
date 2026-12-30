@@ -71,7 +71,8 @@ export function spamReasons({ mail, markdown, names, verified }) {
   const add = (n, why) => { points += n; reasons.push(why); };
   // Without proof, anyone could pretend to be your bank or your client.
   if (!verified) add(3, "sender not proven");
-  if (names.some((n) => RISKY_FILE.test(n))) add(3, "risky attachment type");
+  // Files that can run were saved with .txt at the end. They still count as risky.
+  if (names.some((n) => RISKY_FILE.test(n.replace(/\.txt$/i, "")))) add(3, "risky attachment type");
   const claimed = emailIn(mail.from?.name);
   if (claimed && domainOf(claimed) !== domainOf(from)) add(3, "name shows a different email address");
   if (fakeLink(markdown)) add(3, "link text shows a different website");

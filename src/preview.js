@@ -12,7 +12,10 @@ const RENAME = { html: "div", body: "div" };
 const BAD_ATTRIBUTE = /^on|^(srcdoc|srcset|formaction|action|ping|background|poster|data|code|codebase|manifest|http-equiv|content|name|id|for|form|target|download|rel|nonce|integrity|is)$/;
 const SAFE_IMAGE = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
 const MAX_DEPTH = 400;
+const MAX_OPEN = 3000; // no real email nests tags this deep, so stop reading
 
+// CSS can fetch pictures and fonts with url(). The page blocks that already; this removes the address as well.
+const noLoading = (css) => css.replace(/url\s*\(/gi, "none(").replace(/image-set\s*\(/gi, "none(");
 const escape = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function safeHtml(html, inlineImages = {}) {
@@ -20,8 +23,11 @@ export function safeHtml(html, inlineImages = {}) {
   const open = []; // what was written for each open tag, or "" if nothing
   let dropping = 0;
   let inStyle = false;
+  let stopped = false;
   const parser = new Parser({
     onopentag(tag, attrs) {
+      if (stopped) return;
+      if (open.length + dropping > MAX_OPEN) { stopped = true; parser.pause(); return; }
       if (dropping) return void dropping++;
       if (DROP.has(tag)) { dropping = 1; return; }
       const name = RENAME[tag] ?? tag;
@@ -35,7 +41,7 @@ export function safeHtml(html, inlineImages = {}) {
           if (name === "img" && image && SAFE_IMAGE.test(image)) kept.push(`src="${escape(image)}"`);
           continue; // pictures from the internet are left out, so nobody learns that you opened the email
         }
-        kept.push(`${key}="${escape(value)}"`);
+        kept.push(`${key}="${escape(key === "style" ? noLoading(value) : value)}"`);
       }
       if (name === "a") kept.push('rel="noopener noreferrer"');
       if (name === "style") { kept.length = 0; inStyle = true; }
@@ -43,21 +49,23 @@ export function safeHtml(html, inlineImages = {}) {
       open.push(EMPTY.has(name) ? "" : name);
     },
     ontext(text) {
-      if (dropping) return;
+      if (dropping || stopped) return;
       // In CSS, \3c is another way to write <. No tag can start inside a style block.
-      out.push(inStyle ? text.replace(/</g, "\\3c ").replace(/@import/gi, "@-import") : escape(text));
+      out.push(inStyle ? noLoading(text.replace(/</g, "\\3c ").replace(/@import/gi, "@-import")) : escape(text));
     },
     onclosetag() {
+      if (stopped) return;
       if (dropping) return void dropping--;
       const name = open.pop();
       if (name === "style") inStyle = false;
       if (name) out.push(`</${name}>`);
     },
   }, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
-  for (let i = 0; i < html.length; i += 16_384) parser.write(html.slice(i, i + 16_384));
-  parser.end();
+  // Small pieces, so a hostile email can be stopped early.
+  for (let i = 0; i < html.length && !stopped; i += 16_384) parser.write(html.slice(i, i + 16_384));
+  if (!stopped) parser.end();
   while (open.length) { const name = open.pop(); if (name) out.push(`</${name}>`); }
-  return out.join("");
+  return out.join("") + (stopped ? "<p>(cut: the HTML of this email is broken)</p>" : "");
 }
 
 export function previewPage({ subject, from, to, date, html, text, inlineImages }) {

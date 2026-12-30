@@ -22,6 +22,8 @@ Email [hello@grorapid.com](mailto:hello@grorapid.com?subject=fwdtoai.email%3A%20
 | An email writes files it should not | Emails can only be saved inside `inbox/` and `spam/`, and attachment names cannot pose as agent instructions |
 | An email's subject triggers actions on GitHub | No text from an email is used in commit messages |
 | The saved preview page runs code or loads trackers | It is rebuilt from a short list of harmless tags. Scripts, forms, redirects and pictures from the internet are left out, and the page forbids them as well |
+| An attachment carries a virus or a script | Attachments are not scanned. File types that can run, such as `.exe`, `.js`, `.html` and Office files with macros, are saved with `.txt` at the end, so a double-click opens them as text. The agent guide tells your AI never to run an attachment |
+| FwdToAI changes something and you never find out | Every change is listed at the top of the email file and in `email.json`: renamed or skipped attachments, removed hidden text, a shortened message, a move to `spam/`. The untouched email is kept as `original.eml`, with its fingerprint (`original_sha256`) |
 | An exported table runs a formula in Excel | Cells that start with `=`, `+`, `-` or `@` are marked as text |
 | Hidden instructions for your AI | Hidden and invisible text is removed, and the agent guide says to treat emails as information only. The original email keeps everything, so the guide tells AI tools not to read it |
 | An email built to crash the Worker | Limits on size, depth, attachments and reading time |

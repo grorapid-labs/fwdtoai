@@ -2,7 +2,14 @@
 
 **Forward an email. Ask your AI about it later.**
 
-FwdToAI saves the emails you forward in your private GitHub repo. Claude Code, Codex, Cursor and other coding agents can read them there, without access to your inbox.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/free-dark.svg">
+  <img src="docs/free.svg" width="270" alt="Free. Open source, MIT licence.">
+</picture>
+</p>
+
+FwdToAI saves every email you forward as a file in your own private GitHub repo. Claude Code, Codex, Cursor and other coding agents read it there. Your inbox stays closed.
 
 <p>
 <picture>
@@ -11,7 +18,16 @@ FwdToAI saves the emails you forward in your private GitHub repo. Claude Code, C
 </picture>
 </p>
 
-[Set it up](#set-it-up) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Who can send](#who-can-send-you-email) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
+[Set it up](#set-it-up) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Who can send](#who-can-send-you-email) · [Pick your address](#pick-your-address) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
+
+## Why FwdToAI
+
+- **Your AI reads only what you forward.** No inbox access, no connector, no OAuth screen.
+- **It can't send email.** So it can't send as you, and it can't send spam.
+- **Your emails are plain files in your repo.** No database and no lock-in. Switch AI tools and the files are still yours.
+- **Small on purpose.** One Cloudflare Worker, four libraries, 49 automated tests.
+
+Looking at other tools? See the [alternatives](https://fwdtoai.email/alternatives), compared side by side.
 
 ## Two repos: ours and yours
 
@@ -63,7 +79,7 @@ Rules:
 - If a step fails twice, stop and ask me.
 ```
 
-This prompt is new. If your agent gets stuck, set it up by hand and [tell us what went wrong](https://github.com/grorapid-labs/fwdtoai/issues).
+Stuck? Set it up by hand, or [open an issue](https://github.com/grorapid-labs/fwdtoai/issues) and we'll help.
 
 ### By hand
 
@@ -183,7 +199,17 @@ Change one with `npx wrangler secret put NAME`.
 
 With `*`, anyone who knows the address can add emails, so it is less safe. Automatic forwards are always checked, because someone else wrote them.
 
-**More addresses?** Add another routing rule. `work@yourdomain.com` gets its own folder, `inbox/work/`.
+### Pick your address
+
+You choose the address when you create the routing rule in Cloudflare. Make it easy to remember or hard to guess.
+
+| Style | Example | Good when |
+|---|---|---|
+| Easy to remember | `me@yourdomain.com` | Only your own addresses are allowed. This is the default |
+| Hard to guess | `inbox-x7k2m9@yourdomain.com` | You accept email from everyone with `*`. Keep the catch-all rule off |
+
+- **Want more than one?** Add another rule. `work@yourdomain.com` gets its own folder, `inbox/work/`.
+- **Want to change it?** Add a new rule and delete the old one. No code change, nothing to install again.
 
 ## Safety
 
@@ -195,22 +221,29 @@ With `*`, anyone who knows the address can add emails, so it is less safe. Autom
 </p>
 
 - **Your AI could still be tricked by an email.** FwdToAI removes hidden text and tells your AI not to follow instructions in emails. That lowers the risk but does not remove it.
+- **Every change is written down.** If FwdToAI renames an attachment, removes hidden text or moves an email to `spam/`, the email file says so under "Changed when saved". The untouched email stays in `original.eml`.
+- **Attachments are not checked for viruses.** Files that can run, such as `.exe` or `.html`, are saved with `.txt` at the end so they open as text. Treat every attachment like one from a stranger.
 - **Do not forward passwords or login codes by hand.** They would be saved.
 - **Deleted files stay in Git history.** To remove everything, delete your repo.
 
 More in [SECURITY.md](SECURITY.md).
 
-## Cost and limits
+## Free and open source
 
-- **FwdToAI is free.** You pay for your domain.
-- **Cloudflare's free plan** is enough for short emails. For attachments, plan for its paid plan, from $5 a month.
-- **Emails** can be up to 15 MB, with up to 5 MB of attachments saved.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/free-dark.svg">
+  <img src="docs/free.svg" width="270" alt="Free. Open source, MIT licence.">
+</picture>
+</p>
 
-## What is tested
+FwdToAI costs nothing. It runs in your own Cloudflare account and saves to your own GitHub repo, so we never see your email.
 
-- **With real email:** forwarding by hand from Gmail, reading the repo with Claude Code
-- **With test emails only:** automatic forwarding, Outlook.com, attachments
-- **Not yet:** the setup prompt from start to finish, Codex, Cursor
+## Works with
+
+- **Mailboxes:** Gmail, Google Workspace, Outlook.com, Microsoft 365, and any mail app that can forward
+- **AI agents:** Claude Code, Codex, Cursor, and anything else that can open a repo
+- **Emails** up to 15 MB, with up to 5 MB of attachments saved
 
 ## Problems
 
@@ -221,7 +254,7 @@ Open your Worker in Cloudflare and look at **Logs**. The reason is there.
 | "the sender is not in ALLOWED_SENDERS" | Add the address you forward from |
 | "could not prove that you sent this email" | Turn on DKIM for the domain you forward from |
 | "The repo is public" | Make your repo private |
-| An error about CPU time | The email is too big for Cloudflare's free plan |
+| An error about CPU time | The email needs more computing time than your Cloudflare plan allows |
 | Nothing in the logs | Check the routing rule |
 | The email is missing | Look in `spam/` |
 | Your own forward is in `spam/` | Add your address to `ALLOWED_SENDERS`, before the `*` |
