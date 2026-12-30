@@ -27,17 +27,17 @@ FwdToAI saves every email you forward as a file in your own private GitHub repo.
 ## Quick start
 
 ```sh
-npx fwdtoai
+npx fwdtoai@latest
 ```
 
-One command creates your private repo, installs FwdToAI in your Cloudflare account and shows you the two steps only you can do.
+One command creates your private repo, installs FwdToAI in your Cloudflare account, makes your address and waits for your first email. It asks a few questions and opens each page you need.
 
-**You need:** Node.js 22 or newer, [git](https://git-scm.com), the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), a [Cloudflare account](https://dash.cloudflare.com/sign-up) and a spare domain on it. Details are in [Set it up](#set-it-up).
+**You need:** [Node.js](https://nodejs.org) 22 or newer, a [GitHub account](https://github.com/signup), a [Cloudflare account](https://dash.cloudflare.com/sign-up) and a spare domain on it. The command helps you with the rest, such as git and the GitHub CLI.
 
-Already set up? Let Claude Desktop, Cursor and other MCP apps read your emails:
+Already set up? Let Claude, Cursor, Codex and VS Code read your emails:
 
 ```sh
-npx -y fwdtoai-mcp ~/fwdtoai-memory
+npx fwdtoai@latest connect
 ```
 
 ## Why FwdToAI
@@ -45,7 +45,7 @@ npx -y fwdtoai-mcp ~/fwdtoai-memory
 - **Your AI reads only what you forward.** No inbox access, no connector, no OAuth screen.
 - **It can't send email.** So it can't send as you, and it can't send spam.
 - **Your emails are plain files in your repo.** No database and no lock-in. Switch AI tools and the files are still yours.
-- **Small on purpose.** One Cloudflare Worker, four libraries, 62 automated tests.
+- **Small on purpose.** One Cloudflare Worker, four libraries, 69 automated tests.
 
 Looking at other tools? See the [alternatives](https://fwdtoai.email/alternatives), compared side by side.
 
@@ -54,7 +54,7 @@ Looking at other tools? See the [alternatives](https://fwdtoai.email/alternative
 | Part | Where | What it does |
 |---|---|---|
 | The Worker | [`src/`](src) | Receives your email and saves it to your repo. Runs in your Cloudflare account |
-| [`fwdtoai`](https://www.npmjs.com/package/fwdtoai) | [`cli/`](cli) | Sets everything up: `npx fwdtoai` |
+| [`fwdtoai`](https://www.npmjs.com/package/fwdtoai) | [`cli/`](cli) | Sets everything up: `npx fwdtoai@latest`. Also checks, updates and connects your AI apps |
 | [`fwdtoai-mcp`](https://www.npmjs.com/package/fwdtoai-mcp) | [`mcp/`](mcp) | Lets MCP apps search and read your emails. Read only |
 
 ## Two repos: ours and yours
@@ -85,29 +85,30 @@ Your email never goes into this repo. FwdToAI refuses to save email to a public 
 ### With one command
 
 ```sh
-npx fwdtoai
+npx fwdtoai@latest
 ```
 
-It creates your private repo, installs FwdToAI in your Cloudflare account and saves your settings. Then it shows you the two steps only you can do: the GitHub token and your address. It never sees your token. More in [cli/README.md](cli/README.md).
+- **Creates** your private repo, installs FwdToAI in your Cloudflare account and makes your address.
+- **Leaves you one step in the browser:** the GitHub token. The page opens with everything filled in, and you paste the token straight into Cloudflare's own tool.
+- **Waits for your first email.** If it is refused, you see why and can fix it there.
+- **Never touches a domain that already gets email.**
+
+You can stop at any time. Run it again and it carries on. More in [cli/README.md](cli/README.md).
 
 ### With your agent
 
-Start Claude Code, Codex or Cursor in an empty folder and paste this:
+Paste this into Claude Code, Codex or Cursor:
 
 ```text
 Set up FwdToAI for me. It saves the emails I forward as files in my private GitHub repo.
 
-First read https://fwdtoai.email/index.md and the README of https://github.com/grorapid-labs/fwdtoai
-
-Then go one step at a time:
-1. Check that git, npm, Node.js 22 or newer and gh are installed, and that gh is logged in. Help me fix what is missing.
-2. Create a private GitHub repo named fwdtoai-memory, with a README. Confirm that it is private.
-3. Give me the link to create a fine-grained GitHub token for that repo only, with read and write access to contents.
-4. Clone https://github.com/grorapid-labs/fwdtoai. Run npm install, npm test, npx wrangler login and npx wrangler deploy.
-5. Ask which email addresses I will forward from. Then set GITHUB_REPO and ALLOWED_SENDERS by piping each value into npx wrangler secret put.
-6. Tell me to run npx wrangler secret put GITHUB_TOKEN in my own terminal, in the fwdtoai folder, and paste the token there.
-7. Ask which domain to use. Then guide me in Cloudflare: Email Routing, Routing Rules, Create routing rule, Send to a Worker, fwdtoai.
-8. Ask me to forward a test email. Check that it arrived in the repo and show me the file.
+1. Ask me two things: which email addresses I will forward from, and which spare domain in my Cloudflare account to use.
+2. Run this with my answers: npx -y fwdtoai@latest --yes --senders you@gmail.com --address me@yourdomain.com
+   It creates the private repo, installs the Worker in my Cloudflare account and creates the address.
+3. If it stops, tell me what it says and help me fix it. Then run the same command again. It carries on where it stopped.
+4. At the end it prints what is left, such as the GitHub token. Give me that link and that command. I paste the token in my own terminal.
+5. Ask me to forward a test email. Then run: npx -y fwdtoai@latest check
+6. Ask whether my AI apps on this computer may read the emails. If yes, run: npx -y fwdtoai@latest connect --yes
 
 Rules:
 - Never ask for the token in this chat, and never write it to a file.
@@ -133,7 +134,7 @@ You need git, npm, Node.js 22 or newer and the [GitHub CLI](https://cli.github.c
    npx wrangler deploy
    ```
 
-2. [Create a GitHub token](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&contents=write). Choose **Only select repositories** and pick `fwdtoai-memory`.
+2. [Create a GitHub token](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&expires_in=366&contents=write). Choose **Only select repositories** and pick `fwdtoai-memory`.
 3. Add your settings. Each command asks for the value:
 
    ```sh
@@ -216,54 +217,31 @@ Tags, totals and invoice numbers are picked out automatically. This works best i
 
 Coding agents can open your repo directly. Other AI apps connect through [`fwdtoai-mcp`](mcp/README.md), a small MCP server that runs on your computer. It can search and read your emails, and nothing else.
 
-First get your memory repo onto your computer:
-
 ```sh
-gh repo clone fwdtoai-memory ~/fwdtoai-memory
+npx fwdtoai@latest connect
 ```
 
-Then add the server to your app. This standard config works in most of them. Use the full path to your repo:
+It copies your repo to your computer, tests the connection and adds the server to Claude Code, Claude Desktop, Cursor, Codex or VS Code. Your other settings stay as they are.
+
+<details>
+<summary>Add it by hand</summary>
+
+Copy your repo with `gh repo clone fwdtoai-memory ~/fwdtoai-memory`. Then add this to your app, with the full path to your repo:
 
 ```json
 {
   "mcpServers": {
     "fwdtoai": {
       "command": "npx",
-      "args": ["-y", "fwdtoai-mcp", "/Users/you/fwdtoai-memory"]
+      "args": ["-y", "fwdtoai-mcp@latest", "/Users/you/fwdtoai-memory"]
     }
   }
 }
 ```
 
-<details>
-<summary>Claude Code</summary>
+In Claude Code, run `claude mcp add --scope user fwdtoai -- npx -y fwdtoai-mcp@latest ~/fwdtoai-memory`.
 
-```sh
-claude mcp add fwdtoai -- npx -y fwdtoai-mcp ~/fwdtoai-memory
-```
-
-</details>
-
-<details>
-<summary>Claude Desktop</summary>
-
-Open the app's MCP settings, add the standard config above and restart the app.
-
-</details>
-
-<details>
-<summary>Cursor</summary>
-
-Open Cursor's MCP settings, choose to add a new server and paste the standard config above.
-
-</details>
-
-<details>
-<summary>VS Code</summary>
-
-```sh
-code --add-mcp '{"name":"fwdtoai","command":"npx","args":["-y","fwdtoai-mcp","/Users/you/fwdtoai-memory"]}'
-```
+If the app says `spawn npx ENOENT`, it cannot find Node.js. Use the full path that `which npx` prints, or run the command above, which does this for you.
 
 </details>
 
@@ -347,7 +325,7 @@ FwdToAI costs nothing. It runs in your own Cloudflare account and saves to your 
 
 ## Problems
 
-Run `npx fwdtoai check` to see whether emails arrive. If they don't, open your Worker in Cloudflare and look at **Logs**. The reason is there.
+Run `npx fwdtoai@latest check` to see whether emails arrive. If they don't, open your Worker in Cloudflare and look at **Logs**. The reason is there.
 
 | What you see | What to do |
 |---|---|
@@ -358,7 +336,7 @@ Run `npx fwdtoai check` to see whether emails arrive. If they don't, open your W
 | Nothing in the logs | Check the routing rule |
 | The email is missing | Look in `spam/` |
 | Your own forward is in `spam/` | Add your address to `ALLOWED_SENDERS`, before the `*` |
-| It worked, then stopped | Your GitHub token may have expired. Create a new one |
+| It worked, then stopped | Your GitHub token may have expired. GitHub tokens last 30 days unless you choose longer. Create a new one with step 2 of [By hand](#by-hand) and save it with `npx wrangler secret put GITHUB_TOKEN` |
 
 ## Update
 
@@ -368,7 +346,7 @@ npm install
 npx wrangler deploy
 ```
 
-Your settings stay as they are. Or run `npx fwdtoai update`, which does the same. Used the Deploy button? Clone this repo first, then run the last two commands.
+Your settings stay as they are. Set up with the command? Run `npx fwdtoai@latest update` instead. Used the Deploy button? Clone this repo first, then run the last two commands.
 
 ## Contribute
 

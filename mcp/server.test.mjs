@@ -24,8 +24,8 @@ function makeRepo() {
   return repo;
 }
 
-async function talk(repo, messages) {
-  const child = spawn(process.execPath, [path.join(here, "server.mjs"), repo, "--no-pull"], { stdio: ["pipe", "pipe", "inherit"] });
+async function talk(repo, messages, { pull = false, home = os.tmpdir() } = {}) {
+  const child = spawn(process.execPath, [path.join(here, "server.mjs"), repo, ...(pull ? [] : ["--no-pull"])], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, HOME: home, USERPROFILE: home } });
   let out = "";
   child.stdout.on("data", (d) => { out += d; });
   for (const m of messages) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
@@ -78,5 +78,13 @@ test("attack: search words cannot become commands or options", async () => {
 
 test("it explains what to do when no repo is given", async () => {
   const r = await talk("", [tool(1, "list_recent_emails", {})]);
-  assert.equal(r[1].result.isError, true); assert.match(textOf(r[1]), /fwdtoai-mcp ~\/fwdtoai-memory|does not exist/);
+  assert.equal(r[1].result.isError, true); assert.match(textOf(r[1]), /npx fwdtoai@latest connect/);
+});
+
+test("it explains when the folder is wrong or new emails cannot be fetched", async () => {
+  const wrong = fs.mkdtempSync(path.join(os.tmpdir(), "fwdtoai-wrong-"));
+  const r = await talk(wrong, [tool(1, "list_recent_emails", {})]);
+  assert.equal(r[1].result.isError, true); assert.match(textOf(r[1]), /not a FwdToAI memory repo/);
+  fs.mkdirSync(path.join(wrong, ".git")); // looks like a repo, but git cannot fetch
+  assert.match(textOf((await talk(wrong, [tool(1, "list_recent_emails", {})], { pull: true }))[1]), /Could not fetch new emails/);
 });

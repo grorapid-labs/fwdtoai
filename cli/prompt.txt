@@ -1,16 +1,12 @@
 Set up FwdToAI for me. It saves the emails I forward as files in my private GitHub repo.
 
-First read https://fwdtoai.email/index.md and the README of https://github.com/grorapid-labs/fwdtoai
-
-Then go one step at a time:
-1. Check that git, npm, Node.js 22 or newer and gh are installed, and that gh is logged in. Help me fix what is missing.
-2. Create a private GitHub repo named fwdtoai-memory, with a README. Confirm that it is private.
-3. Give me the link to create a fine-grained GitHub token for that repo only, with read and write access to contents.
-4. Clone https://github.com/grorapid-labs/fwdtoai. Run npm install, npm test, npx wrangler login and npx wrangler deploy.
-5. Ask which email addresses I will forward from. Then set GITHUB_REPO and ALLOWED_SENDERS by piping each value into npx wrangler secret put.
-6. Tell me to run npx wrangler secret put GITHUB_TOKEN in my own terminal, in the fwdtoai folder, and paste the token there.
-7. Ask which domain to use. Then guide me in Cloudflare: Email Routing, Routing Rules, Create routing rule, Send to a Worker, fwdtoai.
-8. Ask me to forward a test email. Check that it arrived in the repo and show me the file.
+1. Ask me two things: which email addresses I will forward from, and which spare domain in my Cloudflare account to use.
+2. Run this with my answers: npx -y fwdtoai@latest --yes --senders you@gmail.com --address me@yourdomain.com
+   It creates the private repo, installs the Worker in my Cloudflare account and creates the address.
+3. If it stops, tell me what it says and help me fix it. Then run the same command again. It carries on where it stopped.
+4. At the end it prints what is left, such as the GitHub token. Give me that link and that command. I paste the token in my own terminal.
+5. Ask me to forward a test email. Then run: npx -y fwdtoai@latest check
+6. Ask whether my AI apps on this computer may read the emails. If yes, run: npx -y fwdtoai@latest connect --yes
 
 Rules:
 - Never ask for the token in this chat, and never write it to a file.

@@ -24,7 +24,7 @@
         "description": "Your private memory repo, written as `name/repo`. Example: `jane/fwdtoai-memory`"
       },
       "GITHUB_TOKEN": {
-        "description": "GitHub token that can write to that repo only. [Create one](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&contents=write)"
+        "description": "GitHub token that can write to that repo only. [Create one](https://github.com/settings/personal-access-tokens/new?name=fwdtoai&description=Saves+forwarded+email&expires_in=366&contents=write)"
       },
       "ALLOWED_SENDERS": {
         "description": "Your own email addresses, separated by commas. Safest: only emails from these accounts are saved. Or type `*` to accept everyone, which is easier but less safe."

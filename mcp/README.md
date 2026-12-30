@@ -8,19 +8,19 @@
 - **Runs on your computer.** Your emails go from your repo to your AI app. Nothing passes through us.
 - **No dependencies.** One file, plus the search tool your repo already has.
 
-## What you need
-
-| | How to check or get it |
-|---|---|
-| FwdToAI, set up, with at least one saved email | `npx fwdtoai` sets it up. `npx fwdtoai check` shows whether emails arrive |
-| Node.js 20.11 or newer | `node -v`. Get it from [nodejs.org](https://nodejs.org) |
-| git, logged in to GitHub | `gh auth status`. Log in with `gh auth login`. The server uses git to fetch new emails |
-| Your memory repo on this computer | `gh repo clone fwdtoai-memory ~/fwdtoai-memory` |
-| An MCP app | Claude Code, Claude Desktop, Cursor, VS Code or another one |
-
 ## Set it up
 
-**1. Get your memory repo onto this computer**, if it is not there yet:
+```sh
+npx fwdtoai@latest connect
+```
+
+It copies your memory repo to this computer, tests the connection and adds the server to the apps it finds: Claude Code, Claude Desktop, Cursor, Codex and VS Code. Then restart the app and ask: "What are my newest emails in FwdToAI?"
+
+**You need** [FwdToAI](https://fwdtoai.email) set up (`npx fwdtoai@latest`) and Node.js 22 or newer. Without the command above, 20.11 is enough.
+
+## Set it up by hand
+
+**1. Copy your memory repo to this computer:**
 
 ```sh
 gh repo clone fwdtoai-memory ~/fwdtoai-memory
@@ -33,7 +33,7 @@ gh repo clone fwdtoai-memory ~/fwdtoai-memory
   "mcpServers": {
     "fwdtoai": {
       "command": "npx",
-      "args": ["-y", "fwdtoai-mcp", "/Users/you/fwdtoai-memory"]
+      "args": ["-y", "fwdtoai-mcp@latest", "/Users/you/fwdtoai-memory"]
     }
   }
 }
@@ -41,10 +41,11 @@ gh repo clone fwdtoai-memory ~/fwdtoai-memory
 
 | App | How |
 |---|---|
-| Claude Code | `claude mcp add fwdtoai -- npx -y fwdtoai-mcp ~/fwdtoai-memory` |
+| Claude Code | `claude mcp add --scope user fwdtoai -- npx -y fwdtoai-mcp@latest ~/fwdtoai-memory` |
 | Claude Desktop | Open the app's MCP settings, add the standard config and restart the app |
+| Codex | `codex mcp add fwdtoai -- npx -y fwdtoai-mcp@latest ~/fwdtoai-memory` |
 | Cursor | Open Cursor's MCP settings, add a new server and paste the standard config |
-| VS Code | `code --add-mcp '{"name":"fwdtoai","command":"npx","args":["-y","fwdtoai-mcp","/Users/you/fwdtoai-memory"]}'` |
+| VS Code | `code --add-mcp '{"name":"fwdtoai","command":"npx","args":["-y","fwdtoai-mcp@latest","/Users/you/fwdtoai-memory"]}'` |
 
 On Windows, write the path like `C:\\Users\\you\\fwdtoai-memory` in the config.
 
@@ -62,7 +63,7 @@ On Windows, write the path like `C:\\Users\\you\\fwdtoai-memory` in the config.
 
 | Option | What it does |
 |---|---|
-| `fwdtoai-mcp FOLDER` | The folder of your memory repo. You can also set `FWDTOAI_REPO` instead |
+| `fwdtoai-mcp FOLDER` | The folder of your memory repo. You can also set `FWDTOAI_REPO`. Without either, `~/fwdtoai-memory` is used |
 | `--no-pull` | Do not fetch new emails. By default the server runs `git pull`, at most once a minute |
 | `--version`, `--help` | Show the version or a short help text |
 
@@ -70,11 +71,12 @@ On Windows, write the path like `C:\\Users\\you\\fwdtoai-memory` in the config.
 
 | What you see | What to do |
 |---|---|
-| "No memory repo was given" | Add the folder of your memory repo to the command or config |
-| "The folder … does not exist" | Clone your memory repo first, or fix the path. Use the full path, not `~`, in app configs |
-| "0 emails found" | Check that the folder is your memory repo and has an `inbox` folder. Run `npx fwdtoai check` |
-| New emails do not show up | Run `git pull` in the folder. If it asks you to log in, run `gh auth login` |
-| The app does not list the tools | Restart the app. Check that `node -v` shows 20.11 or newer |
+| `spawn npx ENOENT` | The app cannot find Node.js. Run `npx fwdtoai@latest connect`, which writes down the full path |
+| "No memory repo was given", "does not exist" or "is not a FwdToAI memory repo" | Run `npx fwdtoai@latest connect` |
+| "Could not fetch new emails" | Run `npx fwdtoai@latest connect`. It renews the login for that folder |
+| "0 emails found" | Run `npx fwdtoai@latest check` to see whether emails arrive |
+| The app does not list the tools | Quit the app completely and open it again. On a Mac, use Cmd+Q |
+| You ran the command and it only shows a message | That is right. Your AI app starts the server, not you |
 
 ## Safety
 

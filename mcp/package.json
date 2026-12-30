@@ -1,6 +1,6 @@
 {
   "name": "fwdtoai-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "MCP server for FwdToAI. Lets Claude, Cursor and other AI apps search and read the emails you forwarded, from your own private repo. Read only.",
   "mcpName": "io.github.grorapid-labs/fwdtoai",
   "type": "module",
