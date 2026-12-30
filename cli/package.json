@@ -1,0 +1,15 @@
+{
+  "name": "fwdtoai",
+  "version": "0.1.0",
+  "description": "Set up FwdToAI with one command. Forward an email, ask your AI about it later. Your emails are saved in your own private GitHub repo.",
+  "type": "module",
+  "bin": { "fwdtoai": "fwdtoai.mjs" },
+  "files": ["fwdtoai.mjs", "prompt.txt", "README.md"],
+  "engines": { "node": ">=22" },
+  "keywords": ["email", "ai-agents", "cloudflare-workers", "github", "claude-code", "codex", "cursor", "self-hosted", "fwdtoai"],
+  "homepage": "https://fwdtoai.email",
+  "repository": { "type": "git", "url": "git+https://github.com/grorapid-labs/fwdtoai.git", "directory": "cli" },
+  "bugs": "https://github.com/grorapid-labs/fwdtoai/issues",
+  "license": "MIT",
+  "author": "Grorapid Labs"
+}

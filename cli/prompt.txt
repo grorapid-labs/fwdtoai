@@ -1,0 +1,18 @@
+Set up FwdToAI for me. It saves the emails I forward as files in my private GitHub repo.
+
+First read https://fwdtoai.email/index.md and the README of https://github.com/grorapid-labs/fwdtoai
+
+Then go one step at a time:
+1. Check that git, npm, Node.js 22 or newer and gh are installed, and that gh is logged in. Help me fix what is missing.
+2. Create a private GitHub repo named fwdtoai-memory, with a README. Confirm that it is private.
+3. Give me the link to create a fine-grained GitHub token for that repo only, with read and write access to contents.
+4. Clone https://github.com/grorapid-labs/fwdtoai. Run npm install, npm test, npx wrangler login and npx wrangler deploy.
+5. Ask which email addresses I will forward from. Then set GITHUB_REPO and ALLOWED_SENDERS by piping each value into npx wrangler secret put.
+6. Tell me to run npx wrangler secret put GITHUB_TOKEN in my own terminal, in the fwdtoai folder, and paste the token there.
+7. Ask which domain to use. Then guide me in Cloudflare: Email Routing, Routing Rules, Create routing rule, Send to a Worker, fwdtoai.
+8. Ask me to forward a test email. Check that it arrived in the repo and show me the file.
+
+Rules:
+- Never ask for the token in this chat, and never write it to a file.
+- Never turn on Email Routing for a domain that already receives email. That would stop my normal email.
+- If a step fails twice, stop and ask me.

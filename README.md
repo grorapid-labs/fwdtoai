@@ -9,6 +9,10 @@
 </picture>
 </p>
 
+[![fwdtoai on npm](https://img.shields.io/npm/v/fwdtoai?label=fwdtoai&color=14171c)](https://www.npmjs.com/package/fwdtoai)
+[![fwdtoai-mcp on npm](https://img.shields.io/npm/v/fwdtoai-mcp?label=fwdtoai-mcp&color=14171c)](https://www.npmjs.com/package/fwdtoai-mcp)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-14171c)](LICENSE)
+
 FwdToAI saves every email you forward as a file in your own private GitHub repo. Claude Code, Codex, Cursor and other coding agents read it there. Your inbox stays closed.
 
 <p>
@@ -18,16 +22,40 @@ FwdToAI saves every email you forward as a file in your own private GitHub repo.
 </picture>
 </p>
 
-[Set it up](#set-it-up) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Who can send](#who-can-send-you-email) · [Pick your address](#pick-your-address) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
+[Quick start](#quick-start) · [Set it up](#set-it-up) · [MCP](#use-it-in-claude-desktop-cursor-and-other-mcp-apps) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Who can send](#who-can-send-you-email) · [Pick your address](#pick-your-address) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
+
+## Quick start
+
+```sh
+npx fwdtoai
+```
+
+One command creates your private repo, installs FwdToAI in your Cloudflare account and shows you the two steps only you can do.
+
+**You need:** Node.js 22 or newer, [git](https://git-scm.com), the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), a [Cloudflare account](https://dash.cloudflare.com/sign-up) and a spare domain on it. Details are in [Set it up](#set-it-up).
+
+Already set up? Let Claude Desktop, Cursor and other MCP apps read your emails:
+
+```sh
+npx -y fwdtoai-mcp ~/fwdtoai-memory
+```
 
 ## Why FwdToAI
 
 - **Your AI reads only what you forward.** No inbox access, no connector, no OAuth screen.
 - **It can't send email.** So it can't send as you, and it can't send spam.
 - **Your emails are plain files in your repo.** No database and no lock-in. Switch AI tools and the files are still yours.
-- **Small on purpose.** One Cloudflare Worker, four libraries, 49 automated tests.
+- **Small on purpose.** One Cloudflare Worker, four libraries, 62 automated tests.
 
 Looking at other tools? See the [alternatives](https://fwdtoai.email/alternatives), compared side by side.
+
+## What is in this repo
+
+| Part | Where | What it does |
+|---|---|---|
+| The Worker | [`src/`](src) | Receives your email and saves it to your repo. Runs in your Cloudflare account |
+| [`fwdtoai`](https://www.npmjs.com/package/fwdtoai) | [`cli/`](cli) | Sets everything up: `npx fwdtoai` |
+| [`fwdtoai-mcp`](https://www.npmjs.com/package/fwdtoai-mcp) | [`mcp/`](mcp) | Lets MCP apps search and read your emails. Read only |
 
 ## Two repos: ours and yours
 
@@ -53,6 +81,14 @@ Your email never goes into this repo. FwdToAI refuses to save email to a public 
 
 > [!WARNING]
 > Use a spare domain. If the domain already gets email, setup will stop that email from arriving.
+
+### With one command
+
+```sh
+npx fwdtoai
+```
+
+It creates your private repo, installs FwdToAI in your Cloudflare account and saves your settings. Then it shows you the two steps only you can do: the GitHub token and your address. It never sees your token. More in [cli/README.md](cli/README.md).
 
 ### With your agent
 
@@ -145,12 +181,6 @@ claude        # or codex, or open the folder in Cursor
 
 Then ask, for example "What price did we agree with Acme?" Run `git pull` first if you forwarded something new.
 
-**Use Claude Desktop, Cursor or another MCP app?** Add the [FwdToAI MCP server](mcp/README.md). It lets the app search and read your emails, and nothing else:
-
-```sh
-claude mcp add fwdtoai -- npx -y fwdtoai-mcp ~/fwdtoai-memory
-```
-
 **Add a note or tag:** what you type above an email becomes its note. A word such as `#tax` becomes a tag.
 
 **Search or export it yourself:**
@@ -181,6 +211,69 @@ Your repo also gets `AGENTS.md`, `CLAUDE.md` and `search.mjs`, so your AI knows 
 Tags, totals and invoice numbers are picked out automatically. This works best in English and German and can be wrong, so check the email.
 
 </details>
+
+## Use it in Claude Desktop, Cursor and other MCP apps
+
+Coding agents can open your repo directly. Other AI apps connect through [`fwdtoai-mcp`](mcp/README.md), a small MCP server that runs on your computer. It can search and read your emails, and nothing else.
+
+First get your memory repo onto your computer:
+
+```sh
+gh repo clone fwdtoai-memory ~/fwdtoai-memory
+```
+
+Then add the server to your app. This standard config works in most of them. Use the full path to your repo:
+
+```json
+{
+  "mcpServers": {
+    "fwdtoai": {
+      "command": "npx",
+      "args": ["-y", "fwdtoai-mcp", "/Users/you/fwdtoai-memory"]
+    }
+  }
+}
+```
+
+<details>
+<summary>Claude Code</summary>
+
+```sh
+claude mcp add fwdtoai -- npx -y fwdtoai-mcp ~/fwdtoai-memory
+```
+
+</details>
+
+<details>
+<summary>Claude Desktop</summary>
+
+Open the app's MCP settings, add the standard config above and restart the app.
+
+</details>
+
+<details>
+<summary>Cursor</summary>
+
+Open Cursor's MCP settings, choose to add a new server and paste the standard config above.
+
+</details>
+
+<details>
+<summary>VS Code</summary>
+
+```sh
+code --add-mcp '{"name":"fwdtoai","command":"npx","args":["-y","fwdtoai-mcp","/Users/you/fwdtoai-memory"]}'
+```
+
+</details>
+
+| Tool | What it does |
+|---|---|
+| `search_emails` | Find emails by words, sender, company, tag, subject, attachment, mailbox or date |
+| `list_recent_emails` | Show the newest emails |
+| `read_email` | Read one email as markdown |
+
+**You need** Node.js 20.11 or newer, and git logged in to GitHub (`gh auth login`), because the server fetches new emails with `git pull`, at most once a minute. More in [mcp/README.md](mcp/README.md).
 
 ## Settings
 
@@ -254,7 +347,7 @@ FwdToAI costs nothing. It runs in your own Cloudflare account and saves to your 
 
 ## Problems
 
-Open your Worker in Cloudflare and look at **Logs**. The reason is there.
+Run `npx fwdtoai check` to see whether emails arrive. If they don't, open your Worker in Cloudflare and look at **Logs**. The reason is there.
 
 | What you see | What to do |
 |---|---|
@@ -275,7 +368,7 @@ npm install
 npx wrangler deploy
 ```
 
-Your settings stay as they are. Used the Deploy button? Clone this repo first, then run the last two commands.
+Your settings stay as they are. Or run `npx fwdtoai update`, which does the same. Used the Deploy button? Clone this repo first, then run the last two commands.
 
 ## Contribute
 
