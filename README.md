@@ -11,7 +11,7 @@ FwdToAI saves the emails you forward in your private GitHub repo. Claude Code, C
 </picture>
 </p>
 
-[Set it up](#set-it-up) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
+[Set it up](#set-it-up) · [Forward automatically](#forward-automatically) · [Ask your AI](#ask-your-ai) · [Settings](#settings) · [Who can send](#who-can-send-you-email) · [Safety](#safety) · [Problems](#problems) · [Website](https://fwdtoai.email)
 
 ## Two repos: ours and yours
 
@@ -171,7 +171,17 @@ Change one with `npx wrangler secret put NAME`.
 | `ALLOWED_SENDERS` | The addresses you forward from, separated by commas |
 | `BLOCKED_SENDERS` | Optional. Addresses or domains to refuse |
 
-**Accept email from everyone?** Use `you@gmail.com,*`. Anyone who knows the address can then add emails, so this is less safe. Keep your own addresses in the list. Without them, your own forwards go through the spam check too.
+### Who can send you email
+
+`ALLOWED_SENDERS` decides this. Always list your own addresses.
+
+| You enter | Who gets in | Spam check |
+|---|---|---|
+| `you@gmail.com,you@work.com` | Only you | Skipped for emails you forward by hand |
+| `you@gmail.com,*` | You and everyone else | Skipped for yours, done for everyone else |
+| `*` | Everyone | Done for your emails too, so some land in `spam/` |
+
+With `*`, anyone who knows the address can add emails, so it is less safe. Automatic forwards are always checked, because someone else wrote them.
 
 **More addresses?** Add another routing rule. `work@yourdomain.com` gets its own folder, `inbox/work/`.
 
@@ -214,6 +224,7 @@ Open your Worker in Cloudflare and look at **Logs**. The reason is there.
 | An error about CPU time | The email is too big for Cloudflare's free plan |
 | Nothing in the logs | Check the routing rule |
 | The email is missing | Look in `spam/` |
+| Your own forward is in `spam/` | Add your address to `ALLOWED_SENDERS`, before the `*` |
 | It worked, then stopped | Your GitHub token may have expired. Create a new one |
 
 ## Update
