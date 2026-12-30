@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.grorapid-labs/fwdtoai",
+  "description": "Search and read the emails you forwarded to FwdToAI, from your own private repo. Read only.",
+  "repository": {
+    "url": "https://github.com/grorapid-labs/fwdtoai",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "fwdtoai-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "description": "The folder of your FwdToAI memory repo on this computer, such as /Users/you/fwdtoai-memory",
+          "isRequired": true,
+          "format": "string",
+          "isSecret": false,
+          "name": "FWDTOAI_REPO"
+        }
+      ]
+    }
+  ]
+}

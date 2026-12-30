@@ -1,0 +1,16 @@
+{
+  "name": "fwdtoai-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for FwdToAI. Lets Claude, Cursor and other AI apps search and read the emails you forwarded, from your own private repo. Read only.",
+  "mcpName": "io.github.grorapid-labs/fwdtoai",
+  "type": "module",
+  "bin": { "fwdtoai-mcp": "server.mjs" },
+  "files": ["server.mjs", "search.mjs", "README.md"],
+  "engines": { "node": ">=20.11" },
+  "keywords": ["mcp", "mcp-server", "email", "ai-agents", "claude", "cursor", "fwdtoai"],
+  "homepage": "https://fwdtoai.email",
+  "repository": { "type": "git", "url": "git+https://github.com/grorapid-labs/fwdtoai.git", "directory": "mcp" },
+  "bugs": "https://github.com/grorapid-labs/fwdtoai/issues",
+  "license": "MIT",
+  "author": "Grorapid Labs"
+}

@@ -52,7 +52,9 @@ try {
 const { values: o, positionals } = options;
 if (o.help) { console.log(HELP); process.exit(0); }
 
-const root = path.join(import.meta.dirname, o.spam ? "spam" : "inbox");
+// The folder of the memory repo. FWDTOAI_REPO lets another program, such as the MCP server, point here.
+const home = process.env.FWDTOAI_REPO || import.meta.dirname;
+const root = path.join(home, o.spam ? "spam" : "inbox");
 const files = fs.existsSync(root) ? fs.readdirSync(root, { recursive: true }).map(String)
   .filter((f) => /(^|[\\/])\d{4}-\d{2}-\d{2}-[^\\/]+\.md$/.test(f)) : [];
 
@@ -64,7 +66,7 @@ const mails = [];
 for (const file of files) {
   const text = fs.readFileSync(path.join(root, file), "utf8");
   const end = text.indexOf("\n---\n");
-  const m = { path: path.relative(import.meta.dirname, path.join(root, file)).split(path.sep).join("/") };
+  const m = { path: path.relative(home, path.join(root, file)).split(path.sep).join("/") };
   for (const line of text.slice(4, end).split("\n")) {
     const at = line.indexOf(": ");
     try { m[line.slice(0, at)] = JSON.parse(line.slice(at + 2)); } catch { /* not a detail line */ }
@@ -109,7 +111,7 @@ if (o.export) {
   if (!oneFile && !["eml", "html", "pdf"].includes(format)) { console.error("Unknown format. Use json, csv, mbox, eml, html or pdf."); process.exit(2); }
   const out = path.resolve(o.out ?? (oneFile ? path.join("export", "emails." + format) : path.join("export", format)));
   fs.mkdirSync(oneFile ? path.dirname(out) : out, { recursive: true });
-  const inFolder = (m, file) => path.join(import.meta.dirname, m.path.replace(/\.md$/, ""), file);
+  const inFolder = (m, file) => path.join(home, m.path.replace(/\.md$/, ""), file);
   const named = (m, ending) => path.join(out, path.basename(m.path, ".md") + ending);
   let saved = 0;
   let note = "";

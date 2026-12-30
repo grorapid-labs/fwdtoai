@@ -145,6 +145,12 @@ claude        # or codex, or open the folder in Cursor
 
 Then ask, for example "What price did we agree with Acme?" Run `git pull` first if you forwarded something new.
 
+**Use Claude Desktop, Cursor or another MCP app?** Add the [FwdToAI MCP server](mcp/README.md). It lets the app search and read your emails, and nothing else:
+
+```sh
+claude mcp add fwdtoai -- npx -y fwdtoai-mcp ~/fwdtoai-memory
+```
+
 **Add a note or tag:** what you type above an email becomes its note. A word such as `#tax` becomes a tag.
 
 **Search or export it yourself:**
@@ -243,6 +249,7 @@ FwdToAI costs nothing. It runs in your own Cloudflare account and saves to your 
 
 - **Mailboxes:** Gmail, Google Workspace, Outlook.com, Microsoft 365, and any mail app that can forward
 - **AI agents:** Claude Code, Codex, Cursor, and anything else that can open a repo
+- **MCP apps:** Claude Desktop, Cursor and others, through [`fwdtoai-mcp`](mcp/README.md)
 - **Emails** up to 15 MB, with up to 5 MB of attachments saved
 
 ## Problems
