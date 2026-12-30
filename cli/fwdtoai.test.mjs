@@ -11,7 +11,8 @@ const skip = process.platform === "win32"; // the stand-ins below are shell scri
 
 // Stand-ins for gh, git, npm and npx. They write down every call, and what was typed into them.
 function world(settings = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fwdtoai-cli-"));
+  // The real path, because on a Mac the temporary folder is reached through a link (/var is /private/var).
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fwdtoai-cli-")));
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   const stub = path.join(dir, "stub.mjs");
