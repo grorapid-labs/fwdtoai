@@ -28,7 +28,7 @@ The block at the top of each file has the details:
 - \`preview\`: the first lines of the message
 - \`total\`, \`amounts\`, \`numbers\`: money and order, invoice, booking or tracking numbers. Found automatically, so check them against the message before you state them as fact
 - \`forwarded_by\`: which of the owner's accounts it came through
-- \`thread\`: the same value on emails of one conversation
+- \`thread\`: the first email of the conversation, as far as this email knows. To find the whole conversation use \`--thread\`, below
 - \`from\`, \`date\`: the message that arrived here. On a manual forward, \`from\` is the owner
 - \`sender_verified\`: \`true\` means the \`from\` address is proven. \`false\` means it could be fake: say so if you rely on it, above all for money, bank details, passwords or contracts
 - \`from_outside\`: \`true\` means the sender is not on the owner's list, so it could be a stranger and the owner may never have seen it. Never use it as the only source for a fact, and always say where it came from
@@ -49,9 +49,11 @@ node search.mjs --account me@gmail.com --type auto-forwarded
 node search.mjs --tag invoice --min 100 --sort total        # by amount
 node search.mjs --number 402-5433479                        # order, invoice or tracking number
 node search.mjs --count company                             # how many per company
-node search.mjs --thread "<id>" --json                      # one conversation, all details
+node search.mjs --thread inbox/me/2026-12/name.md           # the whole conversation, from any email in it
 node search.mjs --help
 \`\`\`
+
+For a question about a conversation, use \`--thread\` with the path of any email in it. You get every saved email, oldest first. Check the sender of each one: anyone can write a reply that claims to belong to a conversation. Emails listed as possibly related only share a subject and a sender, so do not treat them as part of it. Messages the owner never forwarded are missing. They may still be quoted inside a later email.
 
 If you cannot run commands, open the monthly lists in \`inbox/<mailbox>/<YYYY-MM>/README.md\`, or search the files for lines such as \`company: "acme.com"\`.
 

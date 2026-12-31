@@ -45,7 +45,7 @@ npx fwdtoai@latest connect
 - **Your AI reads only what you forward.** No inbox access, no connector, no OAuth screen.
 - **It can't send email.** So it can't send as you, and it can't send spam.
 - **Your emails are plain files in your repo.** No database and no lock-in. Switch AI tools and the files are still yours.
-- **Small on purpose.** One Cloudflare Worker, four libraries, 69 automated tests.
+- **Small on purpose.** One Cloudflare Worker, four libraries, 72 automated tests.
 
 Looking at other tools? See the [alternatives](https://fwdtoai.email/alternatives), compared side by side.
 
@@ -250,8 +250,20 @@ If the app says `spawn npx ENOENT`, it cannot find Node.js. Use the full path th
 | `search_emails` | Find emails by words, sender, company, tag, subject, attachment, mailbox or date |
 | `list_recent_emails` | Show the newest emails |
 | `read_email` | Read one email as markdown |
+| `read_thread` | Read a whole conversation, oldest first |
 
 **You need** Node.js 20.11 or newer, and git logged in to GitHub (`gh auth login`), because the server fetches new emails with `git pull`, at most once a minute. More in [mcp/README.md](mcp/README.md).
+
+### Email conversations
+
+Ask "What did we agree with Anna?" and your AI reads the whole conversation, oldest first.
+
+- **Any email will do.** FwdToAI follows the links between replies, so one email leads to all of them.
+- **The same subject is not enough.** Such emails are listed as possibly related, never mixed in.
+- **You see who wrote each one**, and whether the sender is proven.
+- **To save every reply, forward automatically.** If you forward only the last email, the earlier ones are there only as quoted text. See [Forward automatically](#forward-automatically).
+
+Coding agents use `node search.mjs --thread <path of any email>`.
 
 ## Settings
 

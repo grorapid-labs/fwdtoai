@@ -23,7 +23,7 @@ const HELP = [
   "--number TEXT       order, invoice, booking or tracking number",
   "--min N, --max N    total amount between these values",
   "--currency CODE     such as EUR",
-  "--thread ID         every email of one conversation",
+  "--thread EMAIL      the whole conversation, oldest first. Give the path or message ID of any email in it",
   "--after DATE        from this day on: 2026-12-01",
   "--before DATE       before this day",
   "--unproven          only senders that are not proven",
@@ -60,7 +60,7 @@ const low = (v) => (Array.isArray(v) ? v.join(" ") : String(v ?? "")).toLowerCas
 const has = (query, ...fields) => query === undefined || low(fields.map(low)).includes(query.toLowerCase());
 // "EUR 1,299.99" -> { currency: "EUR", value: 1299.99 }
 const money = (total) => { const [currency, value] = String(total ?? "").split(" "); return { currency: currency ?? "", value: value ? Number(value.replace(/,/g, "")) : NaN }; };
-const mails = [];
+const all = [], fits = new Set();
 for (const file of files) {
   const text = fs.readFileSync(path.join(root, file), "utf8");
   const end = text.indexOf("\n---\n");
@@ -77,12 +77,40 @@ for (const file of files) {
     && has(o.company, m.company) && has(o.account, m.forwarded_by) && has(o.subject, m.subject) && has(o.file, m.attachments)
     && (!o.mailbox || low(m.mailbox) === o.mailbox.toLowerCase()) && (!o.type || low(m.type) === o.type.toLowerCase())
     && (o.tag ?? []).every((t) => (m.tags ?? []).includes(t.toLowerCase().replace(/^#/, "")))
-    && (!o.thread || [m.thread, m.message_id, m.in_reply_to].concat(m.references ?? []).includes(o.thread))
     && has(o.number, m.numbers) && (!o.currency || money(m.total).currency === o.currency.toUpperCase())
     && (o.min === undefined || money(m.total).value >= Number(o.min)) && (o.max === undefined || money(m.total).value <= Number(o.max))
     && (!o.after || day >= o.after) && (!o.before || day < o.before) && (!o.unproven || m.sender_verified === false)
-    && positionals.every((w) => body.includes(w.toLowerCase()))) mails.push(m);
+    && positionals.every((w) => body.includes(w.toLowerCase()))) fits.add(m);
+  all.push(m);
 }
+
+// A conversation is found by the IDs that emails carry about each other, followed in both directions until nothing new turns up.
+// Anyone can write such IDs. So an email whose sender is not proven can be part of a conversation, but cannot join two of them.
+const chain = (m) => [m.thread, m.in_reply_to].concat(m.references ?? []).filter(Boolean);
+const thread = new Set();
+let related = [];
+if (o.thread) {
+  const wanted = o.thread.replace(/\\/g, "/").replace(/^\.\//, "");
+  let start = all.filter((m) => m.path === wanted || m.message_id === wanted);
+  if (start.some((m) => m.sender_verified === true)) start = start.filter((m) => m.sender_verified === true); // a fake can copy an ID
+  const ids = new Set(start.length ? [] : [wanted]);
+  const add = (m) => {
+    thread.add(m);
+    if (m.sender_verified === true) for (const id of [m.message_id, ...chain(m)]) { if (id) ids.add(id); }
+    else if (start.includes(m)) ids.add(m.in_reply_to || (m.references ?? []).at(-1) || m.thread || m.message_id); // one link, so it leads to one conversation
+  };
+  start.forEach(add);
+  for (let size = -1; size !== thread.size + ids.size;) {
+    size = thread.size + ids.size;
+    for (const m of all) if (!thread.has(m) && [m.message_id, ...chain(m)].some((id) => id && ids.has(id))) add(m);
+  }
+  // The same subject alone proves nothing, so these are only named, never mixed in.
+  const topic = (m) => { let s = low(m.subject).trim(), before; do { before = s; s = s.replace(/^(\[[^\]]{1,40}\]|(re|aw|antw|sv|vs|ref|rif|res|odp|fwd?|wg|tr|rv|enc|vl|doorst)\s*(\[\d+\]|\(\d+\))?\s*:)\s*/, ""); } while (s !== before); return s; };
+  const topics = new Set([...thread].map(topic).filter((t) => t.length > 2));
+  const people = new Set([...thread].flatMap((m) => [low(m.contact), low(m.company)]).filter(Boolean));
+  related = all.filter((m) => !thread.has(m) && topics.has(topic(m)) && (people.has(low(m.contact)) || people.has(low(m.company)))).slice(-10);
+}
+const mails = all.filter((m) => fits.has(m) && (!o.thread || thread.has(m)));
 
 if (o.count) {
   const field = { tag: "tags", account: "forwarded_by" }[o.count] ?? o.count;
@@ -94,13 +122,13 @@ if (o.count) {
 }
 
 const sort = o.sort ?? "date";
-const up = o.asc || (o.asc === undefined && sort !== "date" && sort !== "total");
+const up = o.asc || (o.asc === undefined && (o.thread && !o.sort || sort !== "date" && sort !== "total"));
 const rank = (m) => (sort === "total" ? money(m.total).value || 0 : low(m[sort]));
 mails.sort((a, b) => {
   const x = rank(a), y = rank(b);
   return ((typeof x === "number" ? x - y : x.localeCompare(y)) || low(a.date).localeCompare(low(b.date))) * (up ? 1 : -1);
 });
-const limit = Number(o.limit ?? 20) || Infinity;
+const limit = Number(o.limit ?? (o.thread ? 0 : 20)) || Infinity; // half a conversation would mislead
 const shown = mails.slice(0, limit);
 if (o.export) {
   const list = o.limit === undefined ? mails : shown;
@@ -156,11 +184,12 @@ if (o.export) {
   console.log("Saved " + saved + " of " + list.length + " emails to " + out + note + (saved < list.length ? ". The others have no such file, for example because they were saved by an older version" : ""));
   process.exit(0);
 }
-if (o.json) console.log(JSON.stringify({ found: mails.length, shown: shown.length, emails: shown }, null, 2));
+if (o.json) console.log(JSON.stringify({ found: mails.length, shown: shown.length, emails: shown, ...(related.length ? { possibly_related: related } : {}) }, null, 2));
 else {
   for (const m of shown) {
     console.log(low(m.date).slice(0, 16).replace("t", " ") + "  " + (m.contact ?? m.from) + "  " + (m.subject ?? "(no subject)")
       + (m.total ? "  " + m.total : "") + (m.tags ? "  [" + m.tags.join(", ") + "]" : "") + (m.attachments ? "  " + m.attachments.length + " file(s)" : "") + (m.sender_verified ? "" : "  (sender not proven)") + "\n  " + m.path);
   }
   console.log(mails.length + " found" + (shown.length < mails.length ? ", " + shown.length + " shown. Use --limit 0 for all" : ""));
+  if (related.length) console.log("\nPossibly related. Same subject and sender, but nothing links them to this conversation:\n" + related.map((m) => "  " + low(m.date).slice(0, 10) + "  " + m.path).join("\n"));
 }

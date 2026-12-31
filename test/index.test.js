@@ -475,7 +475,7 @@ test("agents can filter, sort, count and search", async () => {
   const save = (r) => { for (const f of r.files) { fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true }); fs.writeFileSync(path.join(dir, f.path), f.buf); } };
   const fwd = "---------- Forwarded message ---------\r\nFrom: Anna <anna@acme.com>\r\nDate: Mon, 28 Dec 2026\r\nSubject: Invoice 7\r\nTo: team@acme.com\r\nCc: boss@acme.com\r\n\r\nInvoice no. RE-77\r\nThe deposit is 400\r\nTotal: €400.00\r\nFrom the start, a line that looks like a new email";
   save(await run(eml({ body: fwd, parts: [file("i.pdf")] }), { tool: null }));
-  save(await run(eml({ headers: { From: "news@x.com", To: '"=SUM(1+1)" <me@gmail.com>', Subject: "Hello", Date: "Wed, 30 Dec 2026 09:00:00 +0000", "List-Id": "x", References: "<t1@x>" } }), AUTO("x.com", { to: "hg@in.test" })));
+  save(await run(eml({ headers: { From: "news@x.com", To: '"=SUM(1+1)" <me@gmail.com>', Subject: "Hello", Date: "Wed, 30 Dec 2026 09:00:00 +0000", "List-Id": "x", References: "<t1@x>", "Message-ID": "<hello@x>" } }), AUTO("x.com", { to: "hg@in.test" })));
   save(await run(eml({ headers: { From: "x@evil.com", Subject: "Win" } }), AUTO(null)));
   const tool = path.join(dir, "search.mjs");
   const find = (...args) => JSON.parse(execFileSync(process.execPath, [tool, ...args, "--json"], { encoding: "utf8" }));
@@ -501,4 +501,27 @@ test("agents can filter, sort, count and search", async () => {
   for (const format of ["eml", "html"]) { const made = fs.readdirSync(out(format, `as-${format}`).to); assert.equal(made.length, 2); assert.ok(made.every((f) => f.endsWith(`.${format}`))); }
   assert.throws(() => execFileSync(process.execPath, [tool, "--export", "exe"], { stdio: "pipe" }));
 
+});
+
+test("a conversation is found from any email in it, and a fake cannot join two", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thr-")), month = path.join(dir, "inbox", "me", "2026-12");
+  fs.mkdirSync(month, { recursive: true }); fs.writeFileSync(path.join(dir, "search.mjs"), SEARCH_TOOL);
+  let day = 10;
+  const put = (id, more = {}) => fs.writeFileSync(path.join(month, `2026-12-${day}-${id}.md`), `---\n${Object.entries({ subject: "Re: Offer", contact: "anna@acme.com", date: `2026-12-${day++}T09:00:00Z`, sender_verified: true, message_id: `<${id}@x>`, ...more }).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n\nHi\n`);
+  put("a", { subject: "Offer", thread: "<a@x>" }); put("b", { in_reply_to: "<a@x>", thread: "<a@x>" }); put("c", { in_reply_to: "<b@x>", thread: "<b@x>" }); // each names only the one before
+  put("d", { references: ["<lost@x>", "<c@x>"], thread: "<lost@x>" }); put("e", { in_reply_to: "<lost@x>", thread: "<lost@x>" }); // meet in an email that was never forwarded
+  put("other", { subject: "AW: WG: Offer", thread: "<other@x>" }); put("stranger", { subject: "Offer", contact: "bob@else.com", thread: "<stranger@x>" });
+  put("fake", { sender_verified: false, contact: "x@evil.com", references: ["<a@x>", "<stranger@x>"], thread: "<a@x>" });
+  const find = (...args) => JSON.parse(execFileSync(process.execPath, [path.join(dir, "search.mjs"), ...args, "--json"], { encoding: "utf8" }));
+  const ids = (r) => r.emails.map((m) => m.message_id.slice(1, -3));
+  put("copy", { message_id: "<stranger@x>", sender_verified: false, contact: "x@evil.com", in_reply_to: "<a@x>", thread: "<a@x>" }); // copies the ID of another email
+  const whole = ["a", "b", "c", "d", "e", "fake", "stranger"], fake = "inbox/me/2026-12/2026-12-17-fake.md";
+  for (const id of ["a", "b", "c", "d", "e"]) assert.deepEqual(ids(find("--thread", `<${id}@x>`)), whole, id);
+  assert.deepEqual(ids(find("--thread", "inbox/me/2026-12/2026-12-12-c.md")), whole); assert.deepEqual(ids(find("--thread", "<lost@x>")), whole);
+  assert.deepEqual(find("--thread", "<a@x>").possibly_related.map((m) => m.message_id), ["<other@x>"]);
+  assert.deepEqual(ids(find("--thread", "<stranger@x>")), ["stranger", "fake", "stranger"]);
+  assert.deepEqual(find("--thread", fake).emails.map((m) => m.path).filter((p) => p.includes("16-stranger")).length + find("--thread", fake).emails.filter((m) => m.message_id === "<a@x>").length, 1); // even from the fake itself: one conversation, not both
+  assert.ok(!find("--thread", "<a@x>").emails.some((m) => m.path.includes("16-stranger"))); assert.deepEqual(ids(find("--thread", "<nope@x>")), []);
+  assert.deepEqual(ids(find("--thread", "<a@x>", "--limit", "2")), ["a", "b"]); assert.equal(find().possibly_related, undefined);
+  assert.match(execFileSync(process.execPath, [path.join(dir, "search.mjs"), "--thread", "<a@x>"], { encoding: "utf8" }), /7 found\n\nPossibly related/);
 });

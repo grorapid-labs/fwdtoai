@@ -58,6 +58,7 @@ On Windows, write the path like `C:\\Users\\you\\fwdtoai-memory` in the config.
 | `search_emails` | Find emails by words, sender, company, tag, subject, attachment, mailbox or date |
 | `list_recent_emails` | Show the newest emails |
 | `read_email` | Read one email as markdown |
+| `read_thread` | Read a whole conversation, oldest first, from any email in it |
 
 ## Options
 
