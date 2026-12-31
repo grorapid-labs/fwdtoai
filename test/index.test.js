@@ -525,3 +525,25 @@ test("a conversation is found from any email in it, and a fake cannot join two",
   assert.deepEqual(ids(find("--thread", "<a@x>", "--limit", "2")), ["a", "b"]); assert.equal(find().possibly_related, undefined);
   assert.match(execFileSync(process.execPath, [path.join(dir, "search.mjs"), "--thread", "<a@x>"], { encoding: "utf8" }), /7 found\n\nPossibly related/);
 });
+
+test("an email that was saved twice is shown and counted once, and a fake cannot hide a real one", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dup-")); let n = 10;
+  fs.mkdirSync(path.join(dir, "inbox")); fs.writeFileSync(path.join(dir, "search.mjs"), SEARCH_TOOL);
+  const real = { type: "auto-forwarded", subject: "Invoice 118", contact: "billing@acme.com", company: "acme.com", from: "billing@acme.com", sender_verified: true, message_id: "<i@acme.com>", total: "EUR 400.00", numbers: ["invoice RE-118"], tags: ["invoice"] };
+  const mine = { ...real, type: "forwarded", subject: "Fwd: Invoice 118", from: "me@gmail.com", original_from: "Acme <billing@acme.com>", message_id: "<f@gmail.com>", in_reply_to: "<i@acme.com>", note: "Paid", tags: ["invoice", "tax"] };
+  const put = (box, name, m) => { const at = path.join(dir, "inbox", box, "2026-12"); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, `2026-12-${n}-${name}.md`), `---\n${Object.entries({ mailbox: box, date: `2026-12-${n++}T09:00:00Z`, ...m }).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n\nHi\n`); };
+  const run = (...args) => execFileSync(process.execPath, [path.join(dir, "search.mjs"), ...args], { encoding: "utf8", cwd: dir });
+  const find = (...args) => JSON.parse(run(...args, "--json")), names = (r) => r.emails.map((m) => m.path.split("/").at(-1).slice(11, -3));
+  put("hg", "auto", real); put("work", "auto2", real); put("hg", "mine", mine);
+  const r = find();
+  assert.deepEqual(names(r), ["mine"]); assert.equal(r.found, 1); assert.equal(r.copies_left_out, 2); assert.equal(r.emails[0].also_saved_as.length, 2); assert.equal(r.emails[0].possible_duplicates, undefined);
+  assert.deepEqual(names(find("--mailbox", "work")), ["auto2"]); assert.deepEqual(names(find("--tag", "tax")), ["mine"]); // filters still find every copy
+  assert.equal(find("--all").found, 3); assert.deepEqual(find("--count", "company"), { "acme.com": 1 }); assert.match(run(), /1 found\. 2 copies left out/);
+  assert.match(run("--export", "csv"), /Saved 1 of 1 emails.*2 copies left out/s); assert.equal(find("--thread", "<i@acme.com>").found, 1);
+  // Not certain, so these stay: a new message ID, another total, no link to the original, and fakes
+  put("hg", "again", { ...real, message_id: "<i2@acme.com>" }); put("hg", "corrected", { ...real, total: "EUR 450.00" }); put("hg", "nolink", { ...mine, in_reply_to: undefined, note: undefined });
+  put("hg", "fake", { ...real, sender_verified: false }); put("hg", "outsider", { ...mine, from: "x@evil.com", from_outside: true });
+  const all = find("--sort", "date", "--asc");
+  assert.deepEqual(names(all), ["mine", "again", "corrected", "nolink", "fake", "outsider"]);
+  assert.equal(all.emails[0].possible_duplicates.length, 4); assert.equal(all.emails[2].possible_duplicates, undefined);
+});

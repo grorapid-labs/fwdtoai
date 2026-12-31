@@ -111,3 +111,10 @@ test("a very long conversation keeps the newest emails", async () => {
   const said = textOf((await talk(repo, [tool(1, "read_thread", { path: "inbox/me/2026-12/2026-12-10-long.md" })]))[1]);
   assert.match(said, /^6 emails/); assert.ok(said.includes("START15") && !said.includes("START10")); assert.match(said, /left out because the conversation is long/); assert.ok(said.length < 205_000);
 });
+
+test("an email that was saved twice is returned once", async () => {
+  const repo = makeRepo(), month = path.join(repo, "inbox", "me", "2026-12");
+  for (const day of [20, 21]) fs.writeFileSync(path.join(month, `2026-12-${day}-copy.md`), `---\nsubject: "Copy"\ndate: "2026-12-${day}T09:00:00Z"\nfrom: "a@acme.com"\nsender_verified: true\nmessage_id: "<copy@x>"\n---\n\nHi\n`);
+  const r = await talk(repo, [tool(1, "search_emails", { subject: "copy" }), tool(2, "search_emails", { subject: "copy", all: true })]);
+  assert.match(textOf(r[1]), /^1 email found, 1 copy left out/); assert.match(textOf(r[1]), /also_saved_as/); assert.match(textOf(r[2]), /^2 emails found\./);
+});

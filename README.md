@@ -45,7 +45,7 @@ npx fwdtoai@latest connect
 - **Your AI reads only what you forward.** No inbox access, no connector, no OAuth screen.
 - **It can't send email.** So it can't send as you, and it can't send spam.
 - **Your emails are plain files in your repo.** No database and no lock-in. Switch AI tools and the files are still yours.
-- **Small on purpose.** One Cloudflare Worker, four libraries, 72 automated tests.
+- **Small on purpose.** One Cloudflare Worker, four libraries, 74 automated tests.
 
 Looking at other tools? See the [alternatives](https://fwdtoai.email/alternatives), compared side by side.
 
@@ -264,6 +264,16 @@ Ask "What did we agree with Anna?" and your AI reads the whole conversation, old
 - **To save every reply, forward automatically.** If you forward only the last email, the earlier ones are there only as quoted text. See [Forward automatically](#forward-automatically).
 
 Coding agents use `node search.mjs --thread <path of any email>`.
+
+### Duplicate emails
+
+Saved the same email twice, for example automatically and by hand? It is shown and counted once, so a €400 invoice stays €400.
+
+- **Every file stays.** The result names the other copies.
+- **Your own forward comes first**, because it has your note and tags.
+- **Unsure cases are pointed out, not merged.** The same invoice number could also be a reminder or a correction.
+
+Coding agents can add `--all` to see every copy.
 
 ## Settings
 

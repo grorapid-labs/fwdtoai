@@ -1,6 +1,6 @@
 {
   "name": "fwdtoai",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Saves the emails you forward in your private GitHub repo, for your AI to read.",
   "license": "MIT",
   "private": true,

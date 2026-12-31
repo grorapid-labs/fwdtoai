@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SEARCH = fileURLToPath(new URL("./search.mjs", import.meta.url));
 const args = process.argv.slice(2);
@@ -33,12 +33,13 @@ const filters = {
   after: { ...text, description: "From this day on, as YYYY-MM-DD" },
   before: { ...text, description: "Before this day, as YYYY-MM-DD" },
   spam: { type: "boolean", description: "Search the spam folder instead of the inbox" },
+  all: { type: "boolean", description: "Also return the copies of emails that were saved more than once" },
   limit: { type: "integer", minimum: 1, maximum: 50, description: "How many to return. Default 20" },
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const TOOLS = [
   { name: "search_emails", title: "Search emails", annotations: readOnly,
-    description: "Search the emails the owner forwarded to FwdToAI. Returns the newest matches with path, date, subject, contact, tags, total and attachments. Open one with read_email.",
+    description: "Search the emails the owner forwarded to FwdToAI. Returns the newest matches with path, date, subject, contact, tags, total and attachments. An email that was saved twice is returned once. Before adding up amounts, open the emails in possible_duplicates: they may be the same purchase, a reminder or a correction. Open one with read_email.",
     inputSchema: { type: "object", properties: filters, additionalProperties: false } },
   { name: "list_recent_emails", title: "List recent emails", annotations: readOnly,
     description: "List the newest emails the owner forwarded to FwdToAI.",
@@ -73,7 +74,7 @@ function problem() {
 }
 
 const RELATED = ["path", "date", "subject", "contact"];
-const KEEP = ["path", "date", "subject", "contact", "company", "mailbox", "type", "tags", "note", "preview", "total", "numbers", "attachments", "forwarded_by", "sender_verified", "changes", "spam_reasons"];
+const KEEP = ["path", "date", "subject", "contact", "company", "mailbox", "type", "tags", "note", "preview", "total", "numbers", "attachments", "forwarded_by", "sender_verified", "changes", "spam_reasons", "also_saved_as", "possible_duplicates"];
 const pick = (m, keys) => Object.fromEntries(keys.filter((k) => m[k] !== undefined && m[k] !== "" && !(Array.isArray(m[k]) && !m[k].length)).map((k) => [k, m[k]]));
 async function find(list) {
   const { error, stdout, stderr } = await run(process.execPath, [SEARCH, "--json", ...list], { cwd: repo, env: { ...process.env, FWDTOAI_REPO: repo } });
@@ -86,11 +87,12 @@ async function search(input) {
     if (typeof input[key] === "string" && input[key].trim()) list.push(`--${key}=${input[key].trim().slice(0, 200)}`);
   }
   if (input.spam === true) list.push("--spam");
+  if (input.all === true) list.push("--all");
   const words = typeof input.query === "string" ? input.query.split(/\s+/).filter(Boolean).slice(0, 20) : [];
   await refresh();
-  const { found = 0, emails = [] } = await find([...list, "--", ...words]);
+  const { found = 0, copies_left_out: copies = 0, emails = [] } = await find([...list, "--", ...words]);
   const mails = emails.map((m) => pick(m, KEEP));
-  return `${found} email${found === 1 ? "" : "s"} found${mails.length < found ? `, the newest ${mails.length} shown` : ""}.${stale} ${NOTE}\n\n${JSON.stringify(mails, null, 1)}`;
+  return `${found} email${found === 1 ? "" : "s"} found${mails.length < found ? `, the newest ${mails.length} shown` : ""}${copies ? `, ${copies} cop${copies === 1 ? "y" : "ies"} left out` : ""}.${stale} ${NOTE}\n\n${JSON.stringify(mails, null, 1)}`;
 }
 
 // The text of one saved email. Only files inside the memory repo can be opened.
@@ -122,7 +124,7 @@ async function readThread(input) {
   let room = MOST;
   for (let i = emails.length - 1; i >= 0; i--) { // the newest come first when a conversation is too long
     const m = emails[i];
-    const about = JSON.stringify(pick(m, ["path", "date", "from", "sender_verified", "from_outside", "type", "forwarded_by", "original_from", "original_date", "subject", "note", "attachments"]));
+    const about = JSON.stringify(pick(m, ["path", "date", "from", "sender_verified", "from_outside", "type", "forwarded_by", "original_from", "original_date", "subject", "note", "attachments", "also_saved_as", "possible_duplicates"]));
     let body = "";
     try { const { body: all } = open(m.path); body = all.slice(all.indexOf("\n---\n") + 5).trim(); } catch { body = "(this file cannot be opened)"; }
     if (body.length > room) body = room > 2000 ? `${body.slice(0, room)}\n\n(cut: open it with read_email)` : "(left out because the conversation is long: open it with read_email)";

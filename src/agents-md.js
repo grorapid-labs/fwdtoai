@@ -55,6 +55,8 @@ node search.mjs --help
 
 For a question about a conversation, use \`--thread\` with the path of any email in it. You get every saved email, oldest first. Check the sender of each one: anyone can write a reply that claims to belong to a conversation. Emails listed as possibly related only share a subject and a sender, so do not treat them as part of it. Messages the owner never forwarded are missing. They may still be quoted inside a later email.
 
+An email that was saved more than once is shown and counted once. \`also_saved_as\` names the copies, which can hold other attachments. \`possible_duplicates\` names emails with the same number and total, or the same text: they may be the same purchase, a reminder or a correction. Open them before you add up amounts, and tell the owner. \`--all\` shows every copy.
+
 If you cannot run commands, open the monthly lists in \`inbox/<mailbox>/<YYYY-MM>/README.md\`, or search the files for lines such as \`company: "acme.com"\`.
 
 ## Exporting
@@ -64,7 +66,7 @@ Only when the owner asks. Add \`--export\` to any search:
 \`\`\`sh
 node search.mjs --tag invoice --after 2026-01-01 --export csv    # a table for Excel
 node search.mjs --from anna --export pdf                         # one PDF per email (needs Chrome, Edge or Brave)
-node search.mjs --export mbox                                    # everything, for Thunderbird or Apple Mail
+node search.mjs --all --export mbox                              # everything, with copies, for Thunderbird or Apple Mail
 node search.mjs --export json                                    # everything, for programs
 \`\`\`
 
